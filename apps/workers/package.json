@@ -4,15 +4,15 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "build": "pnpm --filter @stats-organization/github-readme-stats-core build && pnpm run build:assets",
+    "build": "node ../../node_modules/typescript/bin/tsc -p ../../packages/core/tsconfig.build.json && node scripts/build-assets.js",
     "build:assets": "node scripts/build-assets.js",
-    "dev": "pnpm run build && node -e \"console.log('After editing core or frontend, run pnpm build in another terminal.')\" && wrangler dev --local",
-    "dry-run": "pnpm run build:production && wrangler deploy --dry-run --outdir build/worker",
+    "dev": "node ../../node_modules/typescript/bin/tsc -p ../../packages/core/tsconfig.build.json && node scripts/build-assets.js && wrangler dev --local",
+    "dry-run": "node ../../node_modules/typescript/bin/tsc -p ../../packages/core/tsconfig.build.json && node scripts/build-assets.js --production && wrangler deploy --dry-run --outdir build/worker",
     "rotate-tokens": "node scripts/rotate-tokens.js",
     "test:d1": "node --test tests/database.test.js",
     "test:workers": "node --test tests/*.test.js",
-    "build:production": "pnpm --filter @stats-organization/github-readme-stats-core build && node scripts/build-assets.js --production",
-    "deploy": "pnpm run dry-run && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "build:production": "node ../../node_modules/typescript/bin/tsc -p ../../packages/core/tsconfig.build.json && node scripts/build-assets.js --production",
+    "deploy": "node ../../node_modules/typescript/bin/tsc -p ../../packages/core/tsconfig.build.json && node scripts/build-assets.js --production && wrangler deploy --dry-run --outdir build/worker && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "lint": "eslint \"{src,scripts,tests}/**/*.js\""
   },
   "dependencies": {
