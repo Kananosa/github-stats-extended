@@ -73,14 +73,18 @@ test("every sample on the themes page is deferred and links to itself", async ({
 }) => {
   await page.goto("docs/customization/themes/");
 
-  const samples = page.locator('main img[src^="/api"]');
-  await expect(samples).not.toHaveCount(0);
+  const samples = page.locator('main img[src^="/frontend/theme-samples/"]');
+  expect(await samples.count()).toBeGreaterThan(100);
   await expect(
-    page.locator('main a[href^="/api"] > img[src^="/api"]'),
+    page.locator('main a[href^="/api"] > img[loading="lazy"]'),
   ).toHaveCount(await samples.count());
-  await expect(
-    page.locator('main img[src^="/api"]:not([loading="lazy"])'),
-  ).toHaveCount(0);
+  await expect(page.locator('main img[src^="/api"]')).toHaveCount(0);
+  expect(
+    await samples.first().evaluate(async (element) => {
+      const response = await fetch((element as HTMLImageElement).src);
+      return response.ok && (await response.text()).includes("<svg");
+    }),
+  ).toBe(true);
 });
 
 test("cards laid out as HTML are deferred, not split", async ({ page }) => {

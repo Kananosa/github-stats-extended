@@ -47,10 +47,12 @@ const links = [
     font-weight: 600;
   }
 
-  /* The header gets cramped before the search box collapses. */
+  /* Keep navigation reachable alongside the logo when the search box collapses. */
   @media (max-width: 50rem) {
+    :global(.site-title > span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .app-nav {
-      display: none;
+      gap: 0.5rem;
+      margin-inline-start: 0.5rem;
     }
   }
 </style>

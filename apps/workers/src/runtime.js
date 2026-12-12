@@ -12,8 +12,44 @@ setConfigProvider(() => scope.getStore()?.config);
 // Every upstream attempt is serial. Keeping headroom below 50 leaves room for
 // cache operations and prevents retries and redirects from escaping the budget.
 const HARD_LIMIT = 40;
-const TIMEOUT_MS = 8000;
 const RESPONSE_LIMIT = 16 * 1024 * 1024;
+
+// Wrangler supports JSON values in vars. Normalize the same values for access
+// checks, core fetchers, and cache identities before handling a card.
+/** @returns {Record<string, unknown>} Validated runtime bindings. */
+export function normalizeCardBindings(env) {
+  const settings = { ...env };
+  for (const name of ["WHITELIST", "GIST_WHITELIST", "EXCLUDE_REPO"]) {
+    const value = env[name];
+    if (Array.isArray(value) && value.every((v) => typeof v === "string")) {
+      // An explicitly empty allowlist must still deny every username.
+      settings[name] = value.map((v) => v.trim()).join(",") || ",";
+    } else if (value !== undefined && typeof value !== "string") {
+      throw new Error(
+        `Configure ${name} as a comma-separated string or string array.`,
+      );
+    }
+  }
+  for (const [name, pattern] of Object.entries({
+    PUBLIC_ONLY_PATS: /^(true|false)$/,
+    FETCH_MULTI_PAGE_STARS: /^(true|false|\d+)$/,
+    CACHE_SECONDS: /^\d+$/,
+    UPSTREAM_TIMEOUT_MS: /^[1-9]\d*$/,
+  })) {
+    if (env[name] !== undefined) {
+      const value = String(env[name]);
+      if (
+        typeof env[name] === "object" ||
+        !pattern.test(value) ||
+        (name === "UPSTREAM_TIMEOUT_MS" && Number(value) > 60000)
+      ) {
+        throw new Error(`Invalid ${name} setting.`);
+      }
+      settings[name] = value;
+    }
+  }
+  return settings;
+}
 
 /** @returns {Promise<string>} Stream and decode at most 16 MiB before parsing JSON. */
 async function readBody(response) {
@@ -62,8 +98,14 @@ async function fetchJSON(options) {
   }
   let method = options.method.toUpperCase();
   let body = options.data;
+  const publicWakaHost =
+    method === "GET" &&
+    !headers.has("Authorization") &&
+    !["wakatime.com", "api.github.com"].includes(url.hostname)
+      ? url.hostname
+      : null;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), runtime.timeoutMs);
   try {
     for (let redirects = 0; redirects <= 3; redirects++) {
       // Continuations checkpoint between logical calls. This hard cap also
@@ -88,7 +130,13 @@ async function fetchJSON(options) {
         ) {
           await response.body?.cancel();
           const next = new URL(response.headers.get("Location"), url);
-          if (next.protocol !== "https:" || next.username || next.password) {
+          const publicWakaRedirect =
+            next.protocol === "http:" && next.hostname === publicWakaHost;
+          if (
+            (next.protocol !== "https:" && !publicWakaRedirect) ||
+            next.username ||
+            next.password
+          ) {
             throw new Error();
           }
           if (url.origin !== next.origin) {
@@ -111,7 +159,12 @@ async function fetchJSON(options) {
       } catch {
         // Do not attach request config, URLs, headers or bodies to errors. Core
         // logs some errors and may include the message in its SVG.
-        throw new Error("Upstream request failed or timed out");
+        if (controller.signal.aborted) {
+          throw Object.assign(new Error("Upstream request timed out"), {
+            code: "ETIMEDOUT",
+          });
+        }
+        throw new Error("Upstream request failed");
       }
       const sent = headers.get("Authorization")?.split(" ")[1];
       if (sent && text.includes(sent)) {
@@ -127,22 +180,32 @@ async function fetchJSON(options) {
       // Never surface an upstream error dump in a status response or log.
       if (!response.ok) {
         const message = data?.message;
+        const rateLimited =
+          response.status === 429 ||
+          (response.status === 403 &&
+            (/rate limit|abuse detection/i.test(message ?? "") ||
+              response.headers.get("x-ratelimit-remaining") === "0" ||
+              response.headers.has("retry-after") ||
+              data?.errors?.some?.(
+                (e) =>
+                  e?.type === "RATE_LIMITED" ||
+                  /rate limit/i.test(e?.message ?? ""),
+              )));
         data = {
-          message: [
-            "Bad credentials",
-            "Sorry. Your account was suspended.",
-          ].includes(message)
-            ? message
-            : `Upstream HTTP ${response.status}`,
+          message: rateLimited
+            ? "GitHub API rate limit exceeded"
+            : [
+                  "Bad credentials",
+                  "Sorry. Your account was suspended.",
+                ].includes(message)
+              ? message
+              : `Upstream HTTP ${response.status}`,
         };
       }
       // Gist ownership can expose secret gists even to tokens with limited scopes.
-      if (
-        runtime.checkGist &&
-        data?.data?.viewer?.gist &&
-        data.data.viewer.gist.isPublic !== true
-      ) {
-        runtime.privateData = true;
+      if (runtime.checkGist && data?.data?.viewer?.gist) {
+        runtime.publicGist = data.data.viewer.gist.isPublic === true;
+        runtime.privateData ||= !runtime.publicGist;
       }
       const result = {
         data,
@@ -152,10 +215,10 @@ async function fetchJSON(options) {
         config: {},
       };
       if (!response.ok) {
-        const error = new Error(`Upstream HTTP ${response.status}`);
-        error.isAxiosError = true;
-        error.response = result;
-        throw error;
+        throw Object.assign(new Error(`Upstream HTTP ${response.status}`), {
+          isAxiosError: true,
+          response: result,
+        });
       }
       return result;
     }
@@ -187,6 +250,12 @@ export function runWithBindings(env, callback) {
   );
   config.server = true;
   config.http = http;
-  const runtime = { config, attempts: 0, privateData: false, checkGist: false };
+  const runtime = {
+    config,
+    attempts: 0,
+    privateData: false,
+    checkGist: false,
+    timeoutMs: Number(env.UPSTREAM_TIMEOUT_MS ?? 15000),
+  };
   return scope.run(runtime, () => callback(runtime));
 }

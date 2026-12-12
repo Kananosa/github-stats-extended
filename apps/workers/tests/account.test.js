@@ -67,6 +67,18 @@ test("Workers OAuth and account lifecycle", async (t) => {
   await applyMigrations(db);
   const call = (path, init = {}) =>
     mf.dispatchFetch(origin + path, { ...init, redirect: "manual" });
+  assert.deepEqual(await (await call("/api/oauth/availability")).json(), {
+    enabled: true,
+  });
+  const alternate = await mf.dispatchFetch(
+    "https://alias.test/api/oauth/authorize?mode=private",
+    { redirect: "manual" },
+  );
+  assert.equal(
+    alternate.headers.get("Location"),
+    `${origin}/api/oauth/authorize?mode=private`,
+  );
+  assert.equal(alternate.headers.get("Set-Cookie"), null);
   const auth = async (options = {}) => {
     const {
       mode = "private",
@@ -129,7 +141,11 @@ test("Workers OAuth and account lifecycle", async (t) => {
   assert.notEqual((await row()).auth_revision, first.auth_revision);
   assert.equal((await metadata("first-key")).status, 404);
   revocationStatus = 500;
-  assert.equal((await call("/api/downgrade?user_key=second-key")).status, 500);
+  const failedDowngrade = await call("/api/downgrade?user_key=second-key", {
+    headers: { Accept: "text/html" },
+  });
+  assert.equal(failedDowngrade.status, 500);
+  assert.match(await failedDowngrade.text(), /Return to the Wizard/);
   assert.equal((await metadata("second-key")).status, 200);
   revocationStatus = 204;
   const grant = await call("/api/downgrade", {

@@ -21,8 +21,8 @@ export default class DatabaseFixture extends WorkerEntrypoint {
     return new UserDatabase(this.env).deleteUser(key);
   }
 
-  rotate(after) {
-    return new UserDatabase(this.env).rotateTokenPage(after);
+  rotate(after, dryRun) {
+    return new UserDatabase(this.env).rotateTokenPage(after, dryRun);
   }
 
   async configurationError(key) {

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { JSX } from "react";
 import { toast } from "react-toastify";
 import type { ToastOptions } from "react-toastify";
@@ -20,7 +20,7 @@ const TOAST_OPTIONS: ToastOptions = {
   draggable: false,
 };
 
-const BUTTON_CLASS = "m-4 w-60 flex justify-center";
+const BUTTON_CLASS = "m-4 w-60 max-w-full flex justify-center";
 
 interface DisplayStageProps {
   filename: string;
@@ -37,6 +37,7 @@ export function DisplayStage({
   card,
   guestHint,
 }: DisplayStageProps): JSX.Element {
+  const [ready, setReady] = useState(false);
   const isDark = useIsDarkTheme();
   const previewRef = useRef<HTMLDivElement>(null);
 
@@ -66,11 +67,12 @@ export function DisplayStage({
 
   return (
     <div className="w-full flex flex-wrap">
-      <div className="h-auto lg:w-2/5 md:w-1/2">
+      <div className="h-auto w-full lg:w-2/5 md:w-1/2">
         <div className="p-10 rounded-sm bg-base-200">
           <div className="flex flex-col items-center">
             <Button
               variant="primary"
+              disabled={!ready}
               className={BUTTON_CLASS}
               onClick={() => {
                 copy(`[![GitHub Stats](${card.toApiUrl(ORIGIN)})](${link})`);
@@ -80,6 +82,7 @@ export function DisplayStage({
             </Button>
             <Button
               variant="soft"
+              disabled={!ready}
               className={BUTTON_CLASS}
               onClick={() => {
                 copy(card.toApiUrl(ORIGIN));
@@ -89,6 +92,7 @@ export function DisplayStage({
             </Button>
             <Button
               variant="soft"
+              disabled={!ready}
               className={BUTTON_CLASS}
               onClick={downloadPNG}
             >
@@ -108,6 +112,7 @@ export function DisplayStage({
             stage={4}
             className="flex justify-center"
             ref={previewRef}
+            onReady={setReady}
           />
         </div>
       </div>

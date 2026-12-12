@@ -3,13 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
     "build": "pnpm --filter @stats-organization/github-readme-stats-core build && pnpm run build:assets",
-    "build:assets": "PUBLIC_WORKERS=true pnpm --filter @stats-organization/github-readme-stats-frontend exec astro build --outDir ../workers/build/assets/frontend",
-    "dev": "wrangler dev --local",
-    "dry-run": "wrangler deploy --dry-run --outdir build/worker",
+    "build:assets": "node scripts/build-assets.js",
+    "dev": "pnpm run build && node -e \"console.log('After editing core or frontend, run pnpm build in another terminal.')\" && wrangler dev --local",
+    "dry-run": "pnpm run build:production && wrangler deploy --dry-run --outdir build/worker",
     "rotate-tokens": "node scripts/rotate-tokens.js",
     "test:d1": "node --test tests/database.test.js",
-    "test:workers": "node --test tests/*.test.js"
+    "test:workers": "node --test tests/*.test.js",
+    "build:production": "pnpm --filter @stats-organization/github-readme-stats-core build && node scripts/build-assets.js --production",
+    "deploy": "pnpm run dry-run && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "lint": "eslint \"{src,scripts,tests}/**/*.js\""
   },
   "dependencies": {
     "@stats-organization/github-readme-stats-core": "workspace:^",

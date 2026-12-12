@@ -3,7 +3,7 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const utf8 = new TextEncoder();
 
-/** @returns {Uint8Array} Decoded bytes for Web Crypto. */
+/** @returns {Uint8Array<ArrayBuffer>} Decoded bytes for Web Crypto. */
 function fromBase64(value) {
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }

@@ -2,7 +2,7 @@ import { handleAccount } from "./account.js";
 import { handleCards } from "./cards.js";
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/" && ["GET", "HEAD"].includes(request.method)) {
@@ -29,7 +29,7 @@ export default {
         }
         const result =
           (await handleAccount(request, env)) ??
-          (await handleCards(request, env, ctx));
+          (await handleCards(request, env));
         if (result) {
           return request.method === "HEAD"
             ? new Response(null, result)

@@ -3,6 +3,13 @@
   "main": "src/index.js",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_als"],
+  "keep_vars": true,
+  "vars": {
+    // "SITE_ORIGIN": "https://stats.example.com",
+    // "OAUTH_CLIENT_ID": "your GitHub OAuth application client ID",
+    // "OAUTH_REDIRECT_URI": "https://stats.example.com/frontend",
+    // "PUBLIC_ONLY_PATS": "true" // Only when every instance PAT is public-only.
+  },
   "version_metadata": { "binding": "VERSION" },
   "assets": {
     "directory": "build/assets",

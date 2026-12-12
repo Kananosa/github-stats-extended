@@ -44,7 +44,7 @@ export const Card = ({
   return (
     <div
       className={clsx("p-6 rounded border-4", {
-        "h-[370px] w-[510px]": fixedSize,
+        "min-h-[370px] w-[510px] max-w-full": fixedSize,
         "border-primary": selected,
         "border-base-300": !selected,
         "bg-[var(--card-bg)]": !!customBackground,

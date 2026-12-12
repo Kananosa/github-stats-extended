@@ -10,6 +10,8 @@ import { renderError } from "../common/render.js";
 import { fetchTopLanguages } from "../fetchers/top-languages.js";
 import { isLocaleAvailable } from "../translations.js";
 
+import { loadCardData } from "./api-result.js";
+
 // @ts-ignore
 export default async (
   {
@@ -34,6 +36,7 @@ export default async (
     ...remainingParams
   },
   pat = null,
+  resolveData = loadCardData,
 ) => {
   const colorParams = pickColorParams(remainingParams);
 
@@ -101,13 +104,15 @@ export default async (
   }
 
   try {
-    const topLangs = await fetchTopLanguages(
-      username,
-      parseArray(exclude_repo),
-      size_weight,
-      count_weight,
-      parseArray(role),
-      pat,
+    const topLangs = await resolveData(() =>
+      fetchTopLanguages(
+        username,
+        parseArray(exclude_repo),
+        size_weight,
+        count_weight,
+        parseArray(role),
+        pat,
+      ),
     );
 
     return {

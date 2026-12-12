@@ -78,16 +78,16 @@ test("Workers D1 user storage and backend cipher interoperability", async (t) =>
       };
       assertAccess(await users.byName("Ada"), expected);
       assertAccess(await users.byKey("first"), expected);
-      assert.equal(await users.byName("ada"), null);
+      assertAccess(await users.byName("ada"), expected);
       await assert.rejects(
         async () => users.storeUser("Bob", "fixture", "first", true),
         /UNIQUE constraint/,
       );
       assert.equal(await users.byName("Bob"), null);
-      await users.storeUser("Ada", secondToken, "second", false);
+      await users.storeUser("ADA", secondToken, "second", false);
       assert.equal(await users.byKey("first"), null);
       assertAccess(await users.byKey("second"), {
-        userId: "Ada",
+        userId: "ADA",
         token: secondToken,
         privateAccess: false,
       });
@@ -120,6 +120,10 @@ test("Workers D1 user storage and backend cipher interoperability", async (t) =>
       assert.equal((await users.byName("corrupt")).token, null);
       assert.equal(await users.byKey(null), null);
       assert.equal(await users.remove(null), 0);
+      const preview = await users.rotate(null, true);
+      assert.ok(preview.candidates > 0);
+      assert.equal(preview.encrypted, 0);
+      assert.equal(await stored("ada"), previous);
       const page = await users.rotate(null);
       assert.deepEqual(page.failed, ["bob", "corrupt"]);
       assert.ok(page.next);

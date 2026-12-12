@@ -21,9 +21,15 @@ export class UserDatabase {
 
   async storeUser(userId, accessToken, userKey, privateAccess) {
     const cipher = await this.#getCipher();
-    await this.#db
-      .prepare(
-        `
+    await this.#db.batch([
+      this.#db
+        .prepare(
+          "DELETE FROM authenticated_users WHERE user_id = ?1 COLLATE NOCASE AND user_id <> ?1",
+        )
+        .bind(userId),
+      this.#db
+        .prepare(
+          `
       INSERT INTO authenticated_users (user_id, access_token, user_key, private_access, auth_revision)
       VALUES (?1, ?2, ?3, ?4, ?5)
       ON CONFLICT (user_id) DO UPDATE SET
@@ -32,15 +38,15 @@ export class UserDatabase {
         private_access = excluded.private_access,
         auth_revision = excluded.auth_revision
     `,
-      )
-      .bind(
-        userId,
-        await cipher.encrypt(accessToken, userId),
-        userKey ?? null,
-        privateAccess ? 1 : 0,
-        crypto.randomUUID(),
-      )
-      .run();
+        )
+        .bind(
+          userId,
+          await cipher.encrypt(accessToken, userId),
+          userKey ?? null,
+          privateAccess ? 1 : 0,
+          crypto.randomUUID(),
+        ),
+    ]);
   }
 
   async #userAccess(statement) {
@@ -71,7 +77,8 @@ export class UserDatabase {
       this.#db
         .prepare(
           `
-      SELECT user_id, access_token, private_access, auth_revision FROM authenticated_users WHERE user_id = ?1
+      SELECT user_id, access_token, private_access, auth_revision FROM authenticated_users WHERE user_id = ?1 COLLATE NOCASE
+      ORDER BY (user_id = ?1) DESC, user_id LIMIT 1
     `,
         )
         .bind(userId),
@@ -109,7 +116,7 @@ export class UserDatabase {
   }
 
   // Explicit maintenance, one indexed page per invocation. A concurrent OAuth login wins the CAS.
-  async rotateTokenPage(afterUserId = null) {
+  async rotateTokenPage(afterUserId = null, dryRun = false) {
     const cipher = await this.#getCipher();
     const pageSize = 16;
     const columns = "SELECT user_id, access_token FROM authenticated_users";
@@ -123,10 +130,15 @@ export class UserDatabase {
     const { results } = await query.all();
     const writes = [];
     const failed = [];
+    let candidates = 0;
     for (const { user_id, access_token } of results) {
       try {
         const { token, current } = await cipher.open(access_token, user_id);
         if (!current) {
+          candidates++;
+          if (dryRun) {
+            continue;
+          }
           writes.push(
             this.#db
               .prepare(
@@ -150,6 +162,7 @@ export class UserDatabase {
     }
     const changes = writes.length ? await this.#db.batch(writes) : [];
     return {
+      candidates,
       encrypted: changes.reduce(
         (count, result) => count + result.meta.changes,
         0,

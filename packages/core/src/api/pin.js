@@ -10,6 +10,8 @@ import { renderError } from "../common/render.js";
 import { fetchRepo } from "../fetchers/repo.js";
 import { isLocaleAvailable } from "../translations.js";
 
+import { loadCardData } from "./api-result.js";
+
 // @ts-ignore
 export default async (
   {
@@ -31,6 +33,7 @@ export default async (
     ...remainingParams
   },
   pat = null,
+  resolveData = loadCardData,
 ) => {
   const colorParams = pickColorParams(remainingParams);
 
@@ -73,15 +76,17 @@ export default async (
 
   try {
     const showStats = parseArray(show);
-    const repoData = await fetchRepo(
-      username,
-      repo,
-      showStats.includes("prs_authored"),
-      showStats.includes("prs_commented"),
-      showStats.includes("prs_reviewed"),
-      showStats.includes("issues_authored"),
-      showStats.includes("issues_commented"),
-      pat,
+    const repoData = await resolveData(() =>
+      fetchRepo(
+        username,
+        repo,
+        showStats.includes("prs_authored"),
+        showStats.includes("prs_commented"),
+        showStats.includes("prs_reviewed"),
+        showStats.includes("issues_authored"),
+        showStats.includes("issues_commented"),
+        pat,
+      ),
     );
 
     return {

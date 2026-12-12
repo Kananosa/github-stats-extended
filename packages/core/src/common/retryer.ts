@@ -120,24 +120,24 @@ const retryer = async <TData = unknown, TVariables = Record<string, unknown>>(
 
       // react on both type and message-based rate-limit signals.
       // https://github.com/anuraghazra/github-readme-stats/issues/4425
-      const errors = response.data.errors;
-      const errorType = errors?.[0]?.type;
-      const errorMsg = errors?.[0]?.message ?? "";
-      const isRateLimited =
-        (!!errors && errorType === "RATE_LIMITED") ||
-        /rate limit/i.test(errorMsg);
+      const isRateLimited = response.data.errors?.some(
+        (error) =>
+          error.type === "RATE_LIMITED" ||
+          /rate limit|abuse detection/i.test(error.message ?? ""),
+      );
 
       if (!isRateLimited) {
         return response;
       }
       logger.log(`${currentPAT.name} Failed due to rate limiting`);
     } catch (err) {
-      const e = err as { response?: FetcherResponse<TData> };
+      const e = err as { response?: FetcherResponse<TData>; code?: string };
 
       // network/unexpected error → temporary problem, retry with a delay
       if (!e.response) {
         if (
           retryTransientErrors &&
+          e.code !== "ETIMEDOUT" &&
           temporaryFailures < TRANSIENT_RETRY_DELAYS_MS.length
         ) {
           await sleep(TRANSIENT_RETRY_DELAYS_MS[temporaryFailures] ?? 0);
@@ -151,6 +151,16 @@ const retryer = async <TData = unknown, TVariables = Record<string, unknown>>(
 
       // also checking for bad credentials if any tokens gets invalidated
       const message = e.response.data.message;
+      if (
+        e.response.status === 429 ||
+        (e.response.status === 403 &&
+          (/rate limit|abuse detection/i.test(message ?? "") ||
+            e.response.headers["x-ratelimit-remaining"] === "0" ||
+            e.response.headers["retry-after"] != null))
+      ) {
+        logger.log(`${currentPAT.name} Failed due to rate limiting`);
+        continue;
+      }
       const isBadCredential = message === "Bad credentials";
       const isAccountSuspended =
         message === "Sorry. Your account was suspended.";

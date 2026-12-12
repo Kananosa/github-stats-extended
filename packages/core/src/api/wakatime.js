@@ -10,25 +10,31 @@ import { renderError } from "../common/render.js";
 import { fetchWakatimeStats } from "../fetchers/wakatime.js";
 import { isLocaleAvailable } from "../translations.js";
 
+import { loadCardData } from "./api-result.js";
+
 // @ts-ignore
-export default async ({
-  username,
-  hide_border,
-  card_width,
-  line_height,
-  hide_title,
-  hide_progress,
-  custom_title,
-  locale,
-  layout,
-  langs_count,
-  hide,
-  api_domain,
-  border_radius,
-  display_format,
-  disable_animations,
-  ...remainingParams
-}) => {
+export default async (
+  {
+    username,
+    hide_border,
+    card_width,
+    line_height,
+    hide_title,
+    hide_progress,
+    custom_title,
+    locale,
+    layout,
+    langs_count,
+    hide,
+    api_domain,
+    border_radius,
+    display_format,
+    disable_animations,
+    ...remainingParams
+  },
+  _pat = null,
+  resolveData = loadCardData,
+) => {
   const colorParams = pickColorParams(remainingParams);
 
   const invalidColorInput = findInvalidColorParam(colorParams);
@@ -66,7 +72,9 @@ export default async ({
   }
 
   try {
-    const stats = await fetchWakatimeStats({ username, api_domain });
+    const stats = await resolveData(() =>
+      fetchWakatimeStats({ username, api_domain }),
+    );
 
     return {
       status: "success",

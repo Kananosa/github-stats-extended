@@ -47,7 +47,10 @@ export async function authenticate(
     },
   );
   if (!response.ok) {
-    throw new Error("GitHub login failed. Start the login again.");
+    const reason = WORKERS ? await response.text() : "";
+    throw new Error(
+      `GitHub login failed. ${reason || "Start the login again."}`,
+    );
   }
   const { userId, needDowngrade } = (await response.json()) as {
     userId: string;

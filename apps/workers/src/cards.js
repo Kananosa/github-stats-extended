@@ -16,8 +16,10 @@ import { CACHE_TTL } from "../../backend/src/common/cache.js";
 
 import { withProgress } from "./continuation.js";
 import { UserDatabase } from "./database.js";
-import { runWithBindings } from "./runtime.js";
+import { normalizeCardBindings, runWithBindings } from "./runtime.js";
 
+/** @typedef {(query: any, token?: string, resolveData?: <T>(load: () => Promise<T>) => Promise<T>) => Promise<{content: string, status: string}>} CardHandler */
+/** @type {Map<string, [CardHandler, typeof CACHE_TTL.STATS_CARD]>} */
 const cards = new Map([
   ["/api", [api, CACHE_TTL.STATS_CARD]],
   ["/api/top-langs", [topLangs, CACHE_TTL.TOP_LANGS_CARD]],
@@ -72,18 +74,22 @@ function pending(path) {
   return Response.json({ pending: true }, { status: 202, headers });
 }
 
-// Public, normalized options only. A digest keeps arbitrary user text and
-// unknown parameters out of the synthetic HTTP key stored in the Cache API.
-/** @returns {Promise<Request>} Origin-local key with no plaintext URL options. */
-async function keyFor(origin, identity) {
+/** @returns {Promise<string>} Hex digest of a structured cache or continuation identity. */
+async function digest(identity) {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(JSON.stringify(identity)),
   );
-  const hex = Array.from(new Uint8Array(bytes), (n) =>
+  return Array.from(new Uint8Array(bytes), (n) =>
     n.toString(16).padStart(2, "0"),
   ).join("");
-  return new Request(`${origin}/.gse-cache/${hex}`);
+}
+
+// Public, normalized options only. A digest keeps arbitrary user text and
+// unknown parameters out of the synthetic HTTP key stored in the Cache API.
+/** @returns {Promise<Request>} Origin-local key with no plaintext URL options. */
+async function keyFor(origin, identity) {
+  return new Request(`${origin}/.gse-cache/${await digest(identity)}`);
 }
 
 /** @returns {Promise<Response | undefined>} Cached copy when available. */
@@ -94,6 +100,26 @@ async function lookup(key) {
       return cached;
     }
     const response = new Response(cached.body, cached);
+    const storedAt = Number(response.headers.get("X-GSE-Stored-At"));
+    if (!storedAt) {
+      return undefined;
+    }
+    const age = Math.max(0, Math.ceil((Date.now() - storedAt) / 1000));
+    const control = response.headers.get("Cache-Control") ?? "";
+    const lifetime = Number(/s-maxage=(\d+)/.exec(control)?.[1]);
+    if (age > lifetime) {
+      return undefined;
+    }
+    response.headers.delete("X-GSE-Stored-At");
+    response.headers.delete("Age");
+    response.headers.set("Date", new Date().toUTCString());
+    response.headers.set(
+      "Cache-Control",
+      control.replace(
+        /(s-maxage|max-age)=(\d+)/g,
+        (_, name, seconds) => `${name}=${Math.max(0, Number(seconds) - age)}`,
+      ),
+    );
     response.headers.set("X-GSE-Cache", "HIT");
     if (response.headers.get("Content-Type") === svgType) {
       response.headers.append("Cache-Control", "stale-while-revalidate=86400");
@@ -107,6 +133,7 @@ async function lookup(key) {
 async function save(key, response) {
   try {
     const stored = response.clone();
+    stored.headers.set("X-GSE-Stored-At", String(Date.now()));
     // Cache API entries expire strictly at s-maxage. Keep SWR only on the
     // downstream HTTP response (Miniflare includes SWR in its storage TTL).
     if (stored.headers.get("Content-Type") === svgType) {
@@ -126,6 +153,8 @@ async function save(key, response) {
 /** @returns {Promise<Response>} Card or diagnostic response using this request’s bindings. */
 async function serve(request, env, url, path, runtime) {
   const query = Object.fromEntries(url.searchParams); // Express uses the last value.
+  const hop = Number(query.__gse_continue ?? 0);
+  delete query.__gse_continue;
   const card = cards.get(path);
   const type =
     path === "/api/gist"
@@ -164,44 +193,36 @@ async function serve(request, env, url, path, runtime) {
     }
   }
   const keyed = request.headers.has("X-User-Key");
-  if (
-    path !== proxy &&
-    (keyed ||
-      path === "/api" ||
-      path === "/api/pin" ||
-      path === "/api/top-langs" ||
-      runtime.config.pats.length > 5) &&
-    (typeof env.DB?.prepare !== "function" ||
-      typeof env.DB.batch !== "function")
-  ) {
-    return result(
-      "Configure a D1 binding named DB and apply the Workers migrations.",
-      "text/plain",
-      noStore,
-      503,
-    );
-  }
+  const snapshot =
+    keyed && !!card && request.headers.get("X-GSE-Preview") === "data";
+  const db =
+    typeof env.DB?.prepare === "function" && typeof env.DB.batch === "function"
+      ? env.DB
+      : null;
   let account;
-  if (keyed || (card && !denied && type === "username" && query.username)) {
-    const users = new UserDatabase(env);
-    if (keyed) {
-      account = await users.getUserAccessByKey(
-        request.headers.get("X-User-Key"),
-      );
-      if (!account?.token) {
-        return result("Invalid account key", "text/plain", noStore, 401);
-      }
-      runtime.config.fetchMultiPageStars = 10;
-    } else {
-      account = await users.getUserAccessByName(query.username);
+  let fallback;
+  if (keyed) {
+    account = await new UserDatabase(env).getUserAccessByKey(
+      request.headers.get("X-User-Key"),
+    );
+    if (!account?.token) {
+      return result("Invalid account key", "text/plain", noStore, 401);
+    }
+  } else if (card && !denied && type === "username" && query.username) {
+    try {
+      account = await new UserDatabase(env).getUserAccessByName(query.username);
       if (account && !account.token) {
-        return result(
-          renderError({
-            message: "Please reauthorize this account in the Wizard",
-          }),
-          svgType,
-          noStore,
-        );
+        fallback = "account-token-unavailable";
+      }
+    } catch (error) {
+      if (/TOKEN_ENCRYPTION_KEY/.test(error.message)) {
+        fallback = "account-token-unavailable";
+      } else if (
+        /no such (table|column)|D1 binding named DB/.test(error.message)
+      ) {
+        fallback = "account-storage-unavailable";
+      } else {
+        throw error;
       }
     }
   }
@@ -210,7 +231,7 @@ async function serve(request, env, url, path, runtime) {
   const credentialed =
     Boolean(query.api_domain && query.api_domain !== "wakatime.com") ||
     keyed ||
-    Boolean(account) ||
+    Boolean(account || fallback) ||
     request.headers.has("Authorization") ||
     request.headers.has("Cookie") ||
     unknown;
@@ -218,6 +239,7 @@ async function serve(request, env, url, path, runtime) {
     !credentialed &&
     (denied ||
       type === "wakatime" ||
+      type === "gist" ||
       (path === "/api/pin" && !query.show) ||
       !card ||
       env.PUBLIC_ONLY_PATS === "true");
@@ -227,21 +249,22 @@ async function serve(request, env, url, path, runtime) {
     .filter(([name]) => knownOptions.has(name))
     .sort(([a], [b]) => a.localeCompare(b));
   const identity = [
-    env.VERSION?.id ?? "local",
-    url.origin,
+    "progress-v2",
     path,
     options,
     env.EXCLUDE_REPO,
     env.FETCH_MULTI_PAGE_STARS,
     env.WHITELIST,
     env.GIST_WHITELIST,
-    env.CACHE_SECONDS,
     env.PUBLIC_ONLY_PATS,
-    account?.authRevision ?? "instance",
+    fallback,
+    account?.token ? account.authRevision : "instance",
     account?.userId ?? null,
-    keyed ? "wizard" : "embed",
+    snapshot ? "snapshot" : keyed ? "wizard" : "embed",
   ];
-  const key = cacheable ? await keyFor(url.origin, identity) : null;
+  const key = cacheable
+    ? await keyFor(url.origin, [env.VERSION?.id, env.CACHE_SECONDS, identity])
+    : null;
   if (key) {
     const hit = await lookup(key);
     if (hit) {
@@ -249,36 +272,39 @@ async function serve(request, env, url, path, runtime) {
     }
   }
   let existing = key && inFlight.get(key.url);
-  if (existing && existing.expires < Date.now()) {
-    inFlight.delete(key.url);
-    existing = null;
-  }
   if (existing) {
-    // Share only a completion signal; a private/failed response must never be
-    // delivered across requests, including while its visibility is unknown.
+    // Share the completion signal only; recheck visibility in Cache API before serving.
     let timer;
     try {
       await Promise.race([
         existing.done,
         new Promise((resolve) => {
-          timer = setTimeout(resolve, 1000);
+          timer = setTimeout(
+            resolve,
+            Math.max(0, existing.expires - Date.now()),
+          );
         }),
       ]);
     } finally {
       clearTimeout(timer);
     }
+    if (existing.expires <= Date.now() && existing === inFlight.get(key.url)) {
+      inFlight.delete(key.url);
+    }
+    existing = inFlight.get(key.url);
     const hit = await lookup(key);
     if (hit) {
       return hit;
     }
   }
+  /** @type {(() => void) | undefined} */
   let release;
   let flight;
   if (key && !existing && inFlight.size < 1024) {
     flight = {
-      expires: Date.now() + 1000,
+      expires: Date.now() + 30_000,
       done: new Promise((resolve) => {
-        release = resolve;
+        release = () => resolve(undefined);
       }),
     };
     inFlight.set(key.url, flight);
@@ -291,6 +317,7 @@ async function serve(request, env, url, path, runtime) {
         svgType,
         publicScope && ttl > 0 ? { "Cache-Control": cacheTTL(ttl) } : noStore,
       );
+      response.headers.set("X-GSE-Card-Status", "error");
     } else if (path === proxy) {
       try {
         response = Response.json(
@@ -308,6 +335,15 @@ async function serve(request, env, url, path, runtime) {
       const render = async (progress) => {
         runtime.config.progress = progress;
         if (card) {
+          if (snapshot) {
+            let data;
+            const rendered = await card[0](
+              query,
+              account.token,
+              async (load) => (data = await load()),
+            );
+            return { ...rendered, data };
+          }
           return card[0](query, account?.token);
         }
         // Reuse the status handlers' body formatting, PAT inspection and errors.
@@ -329,23 +365,71 @@ async function serve(request, env, url, path, runtime) {
         path === "/api" ||
         path === "/api/pin" ||
         (path !== "/api/wakatime" && runtime.config.pats.length > 5);
-      const work = needsProgress
-        ? await withProgress(
-            { db: env.DB, identity, shouldPause: () => runtime.attempts >= 8 },
+      let work;
+      if (db && needsProgress) {
+        // Instance token changes invalidate saved pages and retry indices. Only a
+        // digest ever reaches D1, and account-backed jobs use their auth revision.
+        const auth = account?.token
+          ? account.authRevision
+          : await digest(runtime.config.pats);
+        try {
+          work = await withProgress(
+            {
+              db,
+              identity: [...identity, auth],
+              shouldPause: () => runtime.attempts >= 32,
+            },
             render,
-          )
-        : { value: await render(undefined) };
+          );
+        } catch (error) {
+          if (
+            !/no such (table|column)/.test(error.message) ||
+            runtime.attempts
+          ) {
+            throw error;
+          }
+        }
+      }
+      work ??= { value: await render(undefined) };
       if (work.pending) {
+        if (
+          (card || path === "/api/status/pat-info") &&
+          !keyed &&
+          request.method === "GET" &&
+          Number.isInteger(hop) &&
+          hop >= 0 &&
+          hop < 3
+        ) {
+          url.searchParams.set("__gse_continue", String(hop + 1));
+          return new Response(null, {
+            status: 307,
+            headers: { ...noStore, Location: url.href },
+          });
+        }
         return pending(path);
+      }
+      if (snapshot && work.value.status === "success") {
+        return Response.json(work.value.data, { headers: noStore });
       }
       if (card) {
         const duration =
           work.value.status === "error - temporary" ? CACHE_TTL.ERROR : ttl;
         const headers =
-          publicScope && !runtime.privateData && ttl > 0
+          publicScope &&
+          !runtime.privateData &&
+          (type !== "gist" ||
+            runtime.publicGist ||
+            env.PUBLIC_ONLY_PATS === "true") &&
+          ttl > 0
             ? { "Cache-Control": cacheTTL(duration) }
             : noStore;
         response = result(work.value.content, svgType, headers);
+        if (work.value.status !== "success") {
+          response.headers.set("X-GSE-Card-Status", "error");
+        }
+        if (fallback) {
+          response.headers.set("X-GSE-Account-Fallback", fallback);
+        }
       } else {
         response = work.value;
         if (!publicScope || ttl <= 0) {
@@ -374,6 +458,18 @@ export function handleCards(request, env) {
   const path = url.pathname.replace(/\/$/, "");
   if (!cards.has(path) && !statusRoutes.has(path) && path !== proxy) {
     return null;
+  }
+  try {
+    env = normalizeCardBindings(env);
+  } catch (error) {
+    return Promise.resolve(
+      cards.has(path)
+        ? result(renderError({ message: error.message }), svgType, noStore, 503)
+        : Response.json(
+            { error: error.message },
+            { status: 503, headers: noStore },
+          ),
+    );
   }
   return runWithBindings(env, async (runtime) => {
     try {

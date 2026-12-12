@@ -83,7 +83,7 @@ export function SelectCardStage({
           : card.demoCard;
         return (
           <button
-            className="p-2 lg:p-4"
+            className="max-w-full min-w-0 p-2 lg:p-4"
             key={card.cardType}
             type="button"
             onClick={() => {

@@ -21,6 +21,7 @@ import { ProgressBar } from "./components/Home/Progress";
 import { STAGE_LABELS } from "./models/Stage";
 import type { StageIndex } from "./models/Stage";
 import { useIsDarkTheme } from "./useIsDarkTheme";
+import { resetPreviewSession } from "./workerPreview";
 
 const toMessage = (
   input: string | ErrorEvent | PromiseRejectionEvent,
@@ -67,6 +68,8 @@ function WizardApp(): JSX.Element {
   const [stage, setStage] = useState<StageIndex>(isAuthenticated ? 1 : 0);
 
   const dispatch = useDispatch();
+  const [accessAttempt, setAccessAttempt] = useState(0);
+  const [accessError, setAccessError] = useState("");
 
   useEffect(() => {
     const handler = (event: ErrorEvent | PromiseRejectionEvent) => {
@@ -84,6 +87,7 @@ function WizardApp(): JSX.Element {
 
   useEffect(() => {
     clearAxiosCache();
+    resetPreviewSession(userKey);
   }, [userToken, userKey]);
 
   /*
@@ -112,16 +116,22 @@ function WizardApp(): JSX.Element {
         }
         if (userAccess === null) {
           dispatch(_logout({ userKey }));
+          setStage(0);
+          toast.info("Your account session expired. Sign in again.");
         } else {
           dispatch(_setUserAccess(userAccess));
         }
       }
     }
-    void getPrivateAccess();
+    void getPrivateAccess().catch(() => {
+      if (active) {
+        setAccessError("Account permissions could not be loaded.");
+      }
+    });
     return () => {
       active = false;
     };
-  }, [dispatch, userKey]);
+  }, [dispatch, userKey, accessAttempt]);
 
   return (
     <div className="flex flex-col">
@@ -133,6 +143,21 @@ function WizardApp(): JSX.Element {
         }}
       />
       <section className="bg-base-100 text-base-content flex-grow">
+        {accessError && (
+          <div role="alert">
+            {accessError}{" "}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setAccessError("");
+                setAccessAttempt((n) => n + 1);
+              }}
+            >
+              Retry account details
+            </button>
+          </div>
+        )}
         <HomeScreen stage={stage} setStage={setStage} />
         <ToastContainer theme={isDark ? "dark" : "light"} />
       </section>

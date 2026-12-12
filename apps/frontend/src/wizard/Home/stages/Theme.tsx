@@ -73,7 +73,7 @@ export function ThemeStage({
           const themeColors = themes[myTheme];
           return (
             <button
-              className="p-2 lg:p-4"
+              className="max-w-full min-w-0 p-2 lg:p-4"
               key={myTheme}
               type="button"
               onClick={() => {

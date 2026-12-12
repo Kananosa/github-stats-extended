@@ -10,6 +10,8 @@ import { renderError } from "../common/render.js";
 import { fetchStats } from "../fetchers/stats.js";
 import { isLocaleAvailable } from "../translations.js";
 
+import { loadCardData } from "./api-result.js";
+
 // @ts-ignore
 export default async (
   {
@@ -40,6 +42,7 @@ export default async (
     ...remainingParams
   },
   pat = null,
+  resolveData = loadCardData,
 ) => {
   const colorParams = pickColorParams(remainingParams);
 
@@ -104,27 +107,29 @@ export default async (
       repo.includes("/") ? repo : `${username}/${repo}`,
     );
 
-    const stats = await fetchStats(
-      username,
-      parseBoolean(include_all_commits),
-      parseArray(exclude_repo),
-      showStats.includes("prs_merged") ||
-        showStats.includes("prs_merged_percentage"),
-      showStats.includes("discussions_started"),
-      showStats.includes("discussions_answered"),
-      commitsYearParsed,
-      repository,
-      repoOwner,
-      showStats.includes("prs_authored"),
-      showStats.includes("prs_commented"),
-      showStats.includes("prs_reviewed"),
-      showStats.includes("issues_authored"),
-      showStats.includes("issues_commented"),
-      parseArray(role),
-      showStats.includes("contributions"),
-      showStats.includes("all_time_contribs"),
-      parseBoolean(contribs_include_own_repos),
-      pat,
+    const stats = await resolveData(() =>
+      fetchStats(
+        username,
+        parseBoolean(include_all_commits),
+        parseArray(exclude_repo),
+        showStats.includes("prs_merged") ||
+          showStats.includes("prs_merged_percentage"),
+        showStats.includes("discussions_started"),
+        showStats.includes("discussions_answered"),
+        commitsYearParsed,
+        repository,
+        repoOwner,
+        showStats.includes("prs_authored"),
+        showStats.includes("prs_commented"),
+        showStats.includes("prs_reviewed"),
+        showStats.includes("issues_authored"),
+        showStats.includes("issues_commented"),
+        parseArray(role),
+        showStats.includes("contributions"),
+        showStats.includes("all_time_contribs"),
+        parseBoolean(contribs_include_own_repos),
+        pat,
+      ),
     );
 
     return {

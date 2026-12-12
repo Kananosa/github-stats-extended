@@ -59,7 +59,7 @@ See more options and examples in the [GitHub Readme Stats Action README](https:/
 
 Running your own instance avoids public rate limits and gives you full control over caching, tokens, and private stats.
 
-First, create a GitHub Personal Access Token so the server can query GitHub's API. Then choose one of the two deployment methods below: Docker runs anywhere you can host a container. The Vercel option replicates how github-stats-extended.vercel.app is deployed, for historical reasons. The last section lists available environment variables to customize your instance.
+First, create a GitHub Personal Access Token so the server can query GitHub's API. The Workers deployment serves the cards, Wizard and documentation on one origin. Docker runs anywhere you can host a container. The Vercel option replicates how github-stats-extended.vercel.app is deployed, for historical reasons. The last section lists available environment variables to customize your instance.
 
 ### First step: get your Personal Access Token (PAT)
 
@@ -94,6 +94,10 @@ This limits the scope of commits to public repositories only.
     - Metadata: read-only (added automatically when selecting above scopes)
     - Pull requests: read-only
   - Click on `Generate token` and copy it.
+
+### Self-hosting on Cloudflare Workers
+
+Build the frontend with your instance origin and deploy the Worker with Wrangler. D1 stores OAuth accounts and resumable calculations. The deployment guide covers first deployment, D1 migrations, GitHub OAuth and updates. [Cloudflare Workers setup](https://github.com/advan10/github-stats-extended/blob/master/docs/cloudflare-workers.md)
 
 ### Self-hosting via Docker
 

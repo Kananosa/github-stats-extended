@@ -28,9 +28,12 @@ export default { async fetch(request, env) {
  if (request.headers.has('X-Test-Cache-Failure')) {
    Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: { match() { throw Error(); }, put() { throw Error(); } } } });
  }
+ if (request.headers.has('X-Test-Cache-Ttl')) env = {...env, CACHE_SECONDS:'60', PUBLIC_ONLY_PATS:'false'};
+ if (request.headers.has('X-Test-No-Key')) env = {...env, TOKEN_ENCRYPTION_KEY:''};
  if (request.headers.has('X-Test-Invalid-Database')) env = {...env, DB:{prepare(){}}};
+ if (request.headers.has('X-Test-Unmigrated')) env = {...env, DB:env.EMPTY_DB};
  if (request.headers.has('X-Test-Whitelist')) env = {...env, WHITELIST:'allowed'};
- if (request.headers.has('X-Test-Many-Pat')) env = {...env, VERSION:{id:'many-pats'}, ...Object.fromEntries(Array.from({length:10},(_,i)=>['PAT_'+(3+i),'fixture-'+i]))};
+ if (request.headers.has('X-Test-Many-Pat')) env = {...env, VERSION:{id:'many-pats-'+request.headers.get('X-Test-Many-Pat')}, ...Object.fromEntries(Array.from({length:Number(request.headers.get('X-Test-Many-Pat'))-2},(_,i)=>['PAT_'+(3+i),'fixture-'+i]))};
  const result = await handleCards(request, env);
  return result ?? new Response(null, { status: 404 });
 } };`;
@@ -65,7 +68,7 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
     script: bundled.outputFiles[0].text,
     compatibilityDate: "2026-01-01",
     compatibilityFlags: ["nodejs_als"],
-    d1Databases: ["DB"],
+    d1Databases: ["DB", "EMPTY_DB"],
     bindings: {
       PAT_1: patOne,
       PAT_2: patTwo,
@@ -77,7 +80,7 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
       calls++;
       assert.equal(req.headers.has("X-User-Key"), false);
       if (slow) {
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await new Promise((resolve) => setTimeout(resolve, 1250));
       }
       if (new URL(req.url).hostname === "wakatime.com") {
         return Response.json({ data: waka });
@@ -163,19 +166,53 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
     },
   );
   await t.test(
-    "binding errors and allowlists fail without upstream requests",
+    "unbound databases fall back to uncached embeds and allowlists reject before contacting GitHub",
     async () => {
       const before = calls;
       const dbFailure = await get("/api?username=fixture", {
         headers: { "X-Test-Invalid-Database": "1" },
       });
-      assert.equal(dbFailure.status, 503);
-      assert.match(await dbFailure.text(), /D1 binding named DB/);
+      assert.equal(dbFailure.status, 200);
+      assert.match(await dbFailure.text(), /Instance/);
+      assert.match(dbFailure.headers.get("Cache-Control"), /no-store/);
+      assert.equal(
+        dbFailure.headers.get("X-GSE-Account-Fallback"),
+        "account-storage-unavailable",
+      );
       const denied = await get("/api?username=fixture", {
         headers: { "X-Test-Whitelist": "1" },
       });
       assert.match(await denied.text(), /not whitelisted/);
-      assert.equal(calls, before);
+      assert.equal(calls, before + 1);
+      assert.match(
+        await (
+          await get("/api?username=ALLOWED", {
+            headers: { "X-Test-Whitelist": "1" },
+          })
+        ).text(),
+        /Instance/,
+      );
+    },
+  );
+  await t.test(
+    "fresh D1 without tables still serves the three username cards from the instance",
+    async () => {
+      for (const path of [
+        "/api?username=fixture",
+        "/api/top-langs?username=fixture",
+        "/api/pin?username=fixture&repo=public",
+      ]) {
+        const response = await get(path, {
+          headers: { "X-Test-Unmigrated": "1" },
+        });
+        assert.equal(response.status, 200);
+        assert.equal(
+          response.headers.get("X-GSE-Account-Fallback"),
+          "account-storage-unavailable",
+        );
+        assert.match(await response.text(), /<svg/);
+        assert.equal(response.headers.has("X-GSE-Card-Status"), false);
+      }
     },
   );
   await t.test(
@@ -193,6 +230,20 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 2100));
       await (await get("/api/gist?id=rotate")).text();
       assert.ok(calls > before + 2);
+    },
+  );
+  await t.test(
+    "public gist hits return remaining freshness without aggregate PAT attestation",
+    async () => {
+      const init = { headers: { "X-Test-Cache-Ttl": "1" } };
+      await (await get("/api/gist?id=public", init)).text();
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      const hit = await get("/api/gist?id=public", init);
+      assert.equal(hit.headers.get("X-GSE-Cache"), "HIT");
+      const remaining = Number(
+        /max-age=(\d+)/.exec(hit.headers.get("Cache-Control"))[1],
+      );
+      assert.ok(remaining > 0 && remaining < 60);
     },
   );
   await t.test("public concurrent misses return complete SVGs", async () => {
@@ -227,7 +278,7 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
           "revision",
         )
         .run();
-      const response = await get("/api?username=private");
+      const response = await get("/api?username=PRIVATE");
       assert.match(response.headers.get("Cache-Control"), /private.*no-store/);
       const body = await response.text();
       assert.match(body, /Authenticated/);
@@ -237,6 +288,11 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
           .status,
         401,
       );
+      const snapshot = await get("/api?username=private", {
+        headers: { "X-User-Key": "viewer", "X-GSE-Preview": "data" },
+      });
+      assert.match(snapshot.headers.get("Cache-Control"), /no-store/);
+      assert.equal((await snapshot.json()).name, "Authenticated");
       const authenticated = await get("/api/gist?id=x", {
         headers: { "X-User-Key": "viewer" },
       });
@@ -257,7 +313,7 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
     },
   );
   await t.test(
-    "unreadable account keys require reauthorization without using the instance PAT",
+    "unreadable account keys use uncached instance cards while management requests require reauthorization",
     async () => {
       await db
         .prepare(
@@ -267,24 +323,55 @@ test("card HTTP behavior in workerd with D1 and Cache API", async (t) => {
       const before = calls;
       const response = await get("/api?username=private");
       assert.match(response.headers.get("Cache-Control"), /no-store/);
-      assert.match(await response.text(), /reauthorize/);
-      assert.equal(calls, before);
+      assert.match(await response.text(), /Instance/);
+      assert.equal(
+        response.headers.get("X-GSE-Account-Fallback"),
+        "account-token-unavailable",
+      );
+      assert.equal(calls, before + 1);
+      const misconfigured = await get("/api?username=private", {
+        headers: { "X-Test-No-Key": "1" },
+      });
+      assert.match(await misconfigured.text(), /Instance/);
+      assert.match(misconfigured.headers.get("Cache-Control"), /no-store/);
+      assert.equal(
+        (
+          await get("/api?username=private", {
+            headers: { "X-User-Key": "viewer" },
+          })
+        ).status,
+        401,
+      );
     },
   );
   await t.test(
-    "large PAT diagnostics resume with a fresh HTTP request",
+    "a 12-token diagnostic completes in one HTTP request",
     async () => {
       const before = calls;
-      const options = { headers: { "X-Test-Many-Pat": "1" } };
-      const paused = await get("/api/status/pat-info", options);
-      assert.equal(paused.status, 202);
-      assert.match(paused.headers.get("Cache-Control"), /no-store/);
+      const options = { headers: { "X-Test-Many-Pat": "12" } };
       const finished = await get("/api/status/pat-info", options);
       assert.equal(finished.status, 200);
       assert.equal((await finished.json()).validPATs.length, 12);
       assert.equal(calls - before, 12);
     },
   );
+  await t.test("40 PATs redirect once to a complete diagnostic", async () => {
+    const before = calls;
+    const options = {
+      headers: { "X-Test-Many-Pat": "40" },
+      redirect: "manual",
+    };
+    const redirect = await get("/api/status/pat-info", options);
+    assert.equal(redirect.status, 307);
+    assert.match(redirect.headers.get("Cache-Control"), /no-store/);
+    const finished = await mf.dispatchFetch(
+      redirect.headers.get("Location"),
+      options,
+    );
+    assert.equal(finished.status, 200);
+    assert.equal((await finished.json()).validPATs.length, 40);
+    assert.equal(calls - before, 40);
+  });
   await t.test(
     "upstream errors omit credentials; both Cache API failures fall back to rendering",
     async () => {

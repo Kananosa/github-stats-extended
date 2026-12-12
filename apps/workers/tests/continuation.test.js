@@ -100,22 +100,27 @@ test("the same card URL completes 51 star pages, adaptive date ranges and PAT re
   t.after(() => mf.dispose());
   const db = await mf.getD1Database("DB");
   await applyMigrations(db);
-  const url =
+  let url =
     "http://local.test/api?username=Test&show=all_time_contribs&number_format=long";
   let pending = 0;
   for (let i = 0; i < 25; i++) {
     attempts = 0;
-    const response = await mf.dispatchFetch(url);
+    const response = await mf.dispatchFetch(url, { redirect: "manual" });
     const text = await response.text();
-    assert.ok(attempts <= 8);
+    assert.ok(attempts <= 32);
     assert.match(response.headers.get("Cache-Control"), /no-store/);
     if (response.status === 200) {
       assert.match(text, /data-testid="stars"\s*>10[,.]?002</);
       assert.match(text, /data-testid="all_time_contribs"\s*>13</);
       break;
     }
-    assert.equal(response.status, 202, text);
-    assert.match(text, /Request this card again/);
+    assert.equal(response.status, 307, text);
+    const next = new URL(response.headers.get("Location"));
+    assert.equal(next.origin, new URL(url).origin);
+    assert.equal(next.searchParams.get("__gse_continue"), String(pending + 1));
+    // A domain change on the same instance must preserve the saved generation.
+    next.host = "another.test";
+    url = next.href;
     pending++;
   }
   assert.deepEqual(
@@ -124,7 +129,7 @@ test("the same card URL completes 51 star pages, adaptive date ranges and PAT re
   );
   assert.equal(new Set(retryTokens).size, 11);
   assert.equal(ranges.length, 18);
-  assert.ok(pending >= 8);
+  assert.ok(pending >= 1 && pending <= 3);
   assert.equal(
     await db.prepare("SELECT COUNT(*) AS n FROM card_progress").first("n"),
     0,

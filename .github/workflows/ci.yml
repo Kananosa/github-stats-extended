@@ -47,16 +47,34 @@ jobs:
       - name: Run tests
         run: pnpm run test
 
-      - name: Build and test the Workers target locally
-        if: runner.os == 'Linux'
-        working-directory: apps/workers
-        run: |
-          pnpm build
-          pnpm test:workers
-          pnpm dry-run
-
       - name: Run benchmarks
         run: pnpm --filter ./apps/backend/ run bench
+
+  workers:
+    name: Workers on ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/workers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/install-dependencies
+      - name: Verify deployment preflight and build a local fixture
+        shell: bash
+        env:
+          SITE_ORIGIN: https://ci.example.org
+        run: |
+          if pnpm dry-run; then exit 1; fi
+          node --input-type=module -e "import fs from 'node:fs';import { randomUUID } from 'node:crypto';const file='wrangler.jsonc';fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('00000000-0000-0000-0000-000000000000',randomUUID()))"
+          if env -u SITE_ORIGIN pnpm dry-run; then exit 1; fi
+          pnpm dry-run
+      - run: pnpm test:workers
 
   frontend-test-e2e:
     name: Frontend E2E test
@@ -85,6 +103,11 @@ jobs:
 
       - name: Run Playwright tests
         run: pnpm --filter ./apps/frontend/ run test:e2e
+
+      - name: Run Workers Wizard Playwright tests
+        env:
+          PUBLIC_WORKERS: "true"
+        run: pnpm --filter ./apps/frontend/ run test:e2e workers-preview.spec.ts
 
   backend-test-e2e:
     name: Backend E2E test

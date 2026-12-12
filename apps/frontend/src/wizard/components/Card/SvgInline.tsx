@@ -1,6 +1,7 @@
 import { loadConfigFromEnv } from "@stats-organization/github-readme-stats-core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX, Ref, RefCallback } from "react";
+import { useDispatch } from "react-redux";
 
 import { setShouldMock } from "../../../axios-override.js";
 import { WORKERS } from "../../../constants.js";
@@ -9,7 +10,13 @@ import {
   useUserKey,
   useUserToken,
 } from "../../../redux/selectors/userSelectors.js";
+import { logout } from "../../../redux/slices/user.js";
 import { renderCard } from "../../renderCard.js";
+import {
+  SessionExpired,
+  fetchWorkerCard,
+  renderWorkerPreview,
+} from "../../workerPreview.js";
 
 interface SvgInlineProps {
   url: string;
@@ -17,6 +24,7 @@ interface SvgInlineProps {
   compact?: boolean;
   className?: string;
   forceLoading?: boolean;
+  onReady?: ((ready: boolean) => void) | undefined;
   /** Receives the shadow-root host, so a caller can reach the rendered `<svg>`. */
   ref?: Ref<HTMLDivElement> | undefined;
 }
@@ -29,12 +37,15 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
     compact = false,
     forceLoading = false,
     ref,
+    onReady,
   } = props;
 
   const [svg, setSvg] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [retry, setRetry] = useState<"continue" | "failed" | null>(null);
+  const [retry, setRetry] = useState<"continue" | "failed" | "login" | null>(
+    null,
+  );
   const containerRef = useRef<HTMLDivElement>(null);
 
   const setContainer = useCallback<RefCallback<HTMLDivElement>>(
@@ -48,6 +59,7 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
     },
     [ref],
   );
+  const dispatch = useDispatch();
   const userToken = useUserToken();
   const userKey = useUserKey();
   const isAuthenticated = useIsAuthenticated();
@@ -63,16 +75,20 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
 
     const loadSvg = async () => {
       const config: Record<string, string | undefined> = {
-        FETCH_MULTI_PAGE_STARS: "10",
+        FETCH_MULTI_PAGE_STARS: WORKERS ? "true" : "10",
         PAT_1: userToken as string, // even if it's null, core's retryer.js needs at least one PAT entry to run
       };
 
       loadConfigFromEnv(config);
 
-      setLoaded(false);
+      if (stage === 4) {
+        setLoaded(false);
+      }
+      onReady?.(false);
       setRetry(null);
 
       let body: string;
+      let success: boolean;
 
       if (
         !WORKERS &&
@@ -83,19 +99,18 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
         return;
       }
 
-      if (
-        (stage === 4 && !isAuthenticated) ||
-        (WORKERS && isAuthenticated && stage > 0)
-      ) {
+      if (stage === 4 && (!isAuthenticated || WORKERS)) {
         const headers = new Headers();
         if (isAuthenticated && userKey) {
           headers.set("X-User-Key", userKey);
         }
-        const response = await fetch(url, {
-          headers,
-          cache: "no-store",
-          signal: controller.signal,
-        });
+        const response = WORKERS
+          ? await fetchWorkerCard(url, headers, controller.signal)
+          : await fetch(url, {
+              headers,
+              cache: "no-store",
+              signal: controller.signal,
+            });
         if (response.status === 202 && WORKERS) {
           if (isCurrent) {
             setRetry("continue");
@@ -106,8 +121,14 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
           throw new Error("Could not load the card preview.");
         }
         body = await response.text();
+        success = response.headers.get("X-GSE-Card-Status") !== "error";
       } else {
-        body = (await renderCard(url)).content;
+        const rendered =
+          WORKERS && isAuthenticated && userKey && stage > 0
+            ? await renderWorkerPreview(url, userKey)
+            : await renderCard(url);
+        body = rendered.content;
+        success = rendered.status === "success";
       }
 
       if (!isCurrent) {
@@ -115,10 +136,11 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
       }
       setSvg(body);
       setLoaded(true);
+      onReady?.(success);
     };
-    void loadSvg().catch(() => {
+    void loadSvg().catch((error: unknown) => {
       if (isCurrent) {
-        setRetry("failed");
+        setRetry(error instanceof SessionExpired ? "login" : "failed");
       }
     });
 
@@ -126,7 +148,7 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
       isCurrent = false;
       controller.abort();
     };
-  }, [userToken, userKey, isAuthenticated, url, stage, attempt]);
+  }, [userToken, userKey, isAuthenticated, url, stage, attempt, onReady]);
 
   useEffect(() => {
     if (loaded && svg && containerRef.current) {
@@ -140,10 +162,30 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
       // Insert SVG
       const wrapper = document.createElement("div");
       wrapper.innerHTML = svg;
+      const image = wrapper.querySelector("svg");
+      if (image) {
+        image.style.maxWidth = "100%";
+        image.style.height = "auto";
+      }
       shadow.appendChild(wrapper);
     }
   }, [loaded, svg]);
 
+  if (retry === "login") {
+    return (
+      <p role="alert">
+        Your login has expired.{" "}
+        <a
+          href="/frontend/"
+          className="link"
+          onClick={() => dispatch(logout({ userKey }))}
+        >
+          Sign in again
+        </a>
+        .
+      </p>
+    );
+  }
   if (retry && !forceLoading) {
     const message =
       retry === "continue"
@@ -180,7 +222,7 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
     }
     // maximum dimensions of cards in SelectCard stage
     return (
-      <div className="w-[450px]">
+      <div className="w-[450px] max-w-full">
         <div key="skeleton" className="skeleton h-[245px] w-full" />
       </div>
     );

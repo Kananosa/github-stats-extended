@@ -24,11 +24,12 @@ function ProgressSection({
   return (
     <button
       className={clsx(
-        "w-1/4 flex flex-col mx-2 p-2 cursor-pointer",
+        "min-w-0 flex-1 flex flex-col sm:mx-2 p-1 sm:p-2 cursor-pointer",
         passed ? "border-primary" : "border-base-content/60",
         isActive ? "border-t-[14px] -mt-[5px]" : "border-t-4",
       )}
       type="button"
+      aria-label={item}
       onClick={onClick}
     >
       <div
@@ -38,9 +39,15 @@ function ProgressSection({
           "-mt-[4px]": isActive,
         })}
       >
-        {`Step ${num + 1}`}
+        <span className="hidden sm:inline">Step </span>
+        {num + 1}
       </div>
-      <div className={passed ? "text-base-content/80" : "text-base-content/60"}>
+      <div
+        className={clsx(
+          "hidden sm:block",
+          passed ? "text-base-content/80" : "text-base-content/60",
+        )}
+      >
         {item}
       </div>
     </button>

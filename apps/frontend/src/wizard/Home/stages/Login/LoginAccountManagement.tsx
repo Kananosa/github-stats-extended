@@ -28,6 +28,8 @@ export function LoginAccountManagement(): JSX.Element {
   const dispatch = useDispatch();
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const openDeleteModal = () => {
     setShowDeleteModal(true);
   };
@@ -41,72 +43,88 @@ export function LoginAccountManagement(): JSX.Element {
   }, [dispatch]);
 
   const handleAccountDelete = async () => {
-    const success = await deleteAccount(userId as string, userKey as string);
-    if (success) {
+    closeDeleteModal();
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      if (!(await deleteAccount(userId as string, userKey as string))) {
+        throw new Error();
+      }
       handleLogout();
       window.location.href = GITHUB_APP_SETTINGS_URL;
+    } catch {
+      setDeleteError(
+        "Account deletion could not be confirmed. Try deleting your account again.",
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
     <LoginBox>
-      <div className="mb-4">
-        {privateAccess ? (
-          <div className="flex items-center gap-4">
-            <a
-              href={
-                WORKERS
-                  ? "/api/downgrade"
-                  : `/api/downgrade?user_key=${encodeURIComponent(userKey ?? "")}`
-              }
-              onClick={(event) => {
-                if (WORKERS && userKey) {
-                  event.preventDefault();
-                  downgrade(userKey);
+      {deleteError && <p role="alert">{deleteError}</p>}
+      {privateAccess !== null && (
+        <div className="mb-4">
+          {privateAccess ? (
+            <div className="flex flex-wrap items-center gap-4">
+              <a
+                className="max-w-full"
+                href={
+                  WORKERS
+                    ? "/api/downgrade"
+                    : `/api/downgrade?user_key=${encodeURIComponent(userKey ?? "")}`
                 }
-              }}
-            >
-              <Button
-                variant="soft"
-                className="h-12 flex justify-center items-center w-[320px]"
+                onClick={(event) => {
+                  if (WORKERS && userKey) {
+                    event.preventDefault();
+                    downgrade(userKey);
+                  }
+                }}
               >
-                <GithubIcon className="w-6 h-6" />
-                <span className="ml-2 xl:text-lg">
-                  Downgrade to Public Access
-                </span>
-              </Button>
-            </a>
-            <p className="text-sm text-base-content/70 flex-1">
-              Switch to public access if you prefer not to share private
-              contributions.
-            </p>
-          </div>
-        ) : (
-          <div className="flex items-center gap-4">
-            <a href={GITHUB_PRIVATE_AUTH_URL}>
-              <Button
-                variant="primary"
-                className="h-12 flex justify-center items-center w-[320px]"
-              >
-                <GithubIcon className="w-6 h-6" />
-                <span className="ml-2 xl:text-lg">
-                  Upgrade to Private Access
-                </span>
-              </Button>
-            </a>
-            <p className="text-sm text-base-content/70 flex-1">
-              Upgrade to include contributions in private repositories for more
-              complete and accurate stats.
-            </p>
-          </div>
-        )}
-      </div>
+                <Button
+                  variant="soft"
+                  className="h-12 flex justify-center items-center w-[320px] max-w-full"
+                >
+                  <GithubIcon className="w-6 h-6" />
+                  <span className="ml-2 xl:text-lg">
+                    Downgrade to Public Access
+                  </span>
+                </Button>
+              </a>
+              <p className="text-sm text-base-content/70 flex-1">
+                Switch to public access if you prefer not to share private
+                contributions.
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-4">
+              <a className="max-w-full" href={GITHUB_PRIVATE_AUTH_URL}>
+                <Button
+                  variant="primary"
+                  className="h-12 flex justify-center items-center w-[320px] max-w-full"
+                >
+                  <GithubIcon className="w-6 h-6" />
+                  <span className="ml-2 xl:text-lg">
+                    Upgrade to Private Access
+                  </span>
+                </Button>
+              </a>
+              <p className="text-sm text-base-content/70 flex-1">
+                Upgrade to include contributions in private repositories for
+                more complete and accurate stats.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Delete Account Button */}
-      <div className="mt-6 flex items-center gap-4">
+      <div className="mt-6 flex flex-wrap items-center gap-4">
         <Button
           variant="soft"
-          className="h-12 flex justify-center items-center w-[320px]"
+          className="h-12 flex justify-center items-center w-[320px] max-w-full"
+          disabled={deleting}
           onClick={openDeleteModal}
         >
           <span className="xl:text-lg text-error text-shadow-none">
@@ -120,10 +138,10 @@ export function LoginAccountManagement(): JSX.Element {
       </div>
 
       {/* Logout Button */}
-      <div className="mt-6 flex items-center gap-4">
+      <div className="mt-6 flex flex-wrap items-center gap-4">
         <Button
           variant="soft"
-          className="h-12 flex justify-center items-center w-[320px]"
+          className="h-12 flex justify-center items-center w-[320px] max-w-full"
           onClick={handleLogout}
         >
           <span className="xl:text-lg">Log Out</span>

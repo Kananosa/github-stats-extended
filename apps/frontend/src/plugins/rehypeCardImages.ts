@@ -32,7 +32,7 @@ const RELATIVE_BASE = "https://cards.invalid";
  * Every card image loads lazily, so the hidden copy is never fetched,
  * and links to its own URL unless the markdown already points it somewhere better.
  */
-export const rehypeCardImages: RehypePlugin = () => (tree) => {
+export const rehypeCardImages: RehypePlugin = () => (tree, file) => {
   // Typed off the tree so the plugin needs no hast types of its own.
   type Node = (typeof tree.children)[number];
   type ElementNode = Extract<Node, { tagName: string }>;
@@ -99,6 +99,19 @@ export const rehypeCardImages: RehypePlugin = () => (tree) => {
     properties.loading ??= "lazy";
 
     const index = siblings.indexOf(image);
+
+    const theme = searchParams.get("theme");
+    if (
+      theme &&
+      file.path.replaceAll("\\", "/").endsWith("/customization/themes.md")
+    ) {
+      const link = linked(image);
+      properties.src = `/frontend/theme-samples/${pathname === "/api/pin" ? "pin" : "stats"}/${encodeURIComponent(theme)}.svg`;
+      if (!insideLink) {
+        siblings.splice(index, 1, link);
+      }
+      continue;
+    }
 
     // A named theme is the point of the preview, so leave it as one image.
     if (

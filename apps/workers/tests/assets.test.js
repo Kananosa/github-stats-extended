@@ -56,6 +56,14 @@ test("Wrangler serves the Wizard, nested docs and static files on the API origin
   const docs = await worker.fetch("/frontend/docs/cards/stats/");
   assert.equal(docs.status, 200);
   assert.match(await docs.text(), /Stats Card/i);
+  for (const path of ["/robots.txt", "/favicon.ico"]) {
+    const rootAsset = await worker.fetch(path);
+    assert.equal(rootAsset.status, 200, path);
+    assert.deepEqual(
+      await rootAsset.arrayBuffer(),
+      await (await worker.fetch(`/frontend${path}`)).arrayBuffer(),
+    );
+  }
   for (const path of [
     "/frontend/unknown-asset.js",
     "/api/unknown",

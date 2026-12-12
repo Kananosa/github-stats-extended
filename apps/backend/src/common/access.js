@@ -35,7 +35,11 @@ const guardAccess = ({ id, type, colors }) => {
       ? NOT_WHITELISTED_GIST_MESSAGE
       : NOT_WHITELISTED_USERNAME_MESSAGE;
 
-  if (Array.isArray(currentWhitelist) && !currentWhitelist.includes(id)) {
+  const matches = (entry) =>
+    type === "username"
+      ? entry.toLowerCase() === id?.toLowerCase()
+      : entry === id;
+  if (Array.isArray(currentWhitelist) && !currentWhitelist.some(matches)) {
     const result = renderError({
       message: notWhitelistedMsg,
       secondaryMessage: "Please deploy your own instance",
@@ -50,7 +54,7 @@ const guardAccess = ({ id, type, colors }) => {
   if (
     type === "username" &&
     currentWhitelist === undefined &&
-    blacklist.includes(id)
+    blacklist.some(matches)
   ) {
     const result = renderError({
       message: BLACKLISTED_MESSAGE,

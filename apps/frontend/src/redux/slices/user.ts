@@ -40,6 +40,8 @@ const userSlice = createSlice({
       const { userId, userKey } = action.payload;
       localStorage.setItem("userId", JSON.stringify(userId));
       localStorage.setItem("userKey", JSON.stringify(userKey));
+      state.privateAccess = null;
+      state.token = null;
       state.userId = userId;
       state.userKey = userKey;
     },

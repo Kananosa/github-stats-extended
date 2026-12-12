@@ -6,3 +6,8 @@ export interface ApiResult {
   error?: ErrorDetails;
   content: string;
 }
+
+/** Retrieves the reduced data that a card renderer consumes. */
+export function loadCardData<T>(load: () => Promise<T>): Promise<T> {
+  return load();
+}

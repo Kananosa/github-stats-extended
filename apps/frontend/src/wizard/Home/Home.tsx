@@ -39,6 +39,7 @@ interface HomeScreenProps {
 export function HomeScreen({ stage, setStage }: HomeScreenProps): JSX.Element {
   const [isLoading, setIsLoading] = useState(false);
 
+  const [loginError, setLoginError] = useState("");
   const userId = useUserId(DEMO_USER);
   const privateAccess = usePrivateAccess();
   const isAuthenticated = useIsAuthenticated();
@@ -152,6 +153,13 @@ export function HomeScreen({ stage, setStage }: HomeScreenProps): JSX.Element {
     // code parameter appended to the redirect URI (which carries mode=private|public).
     const url = new URL(window.location.href);
     const code = url.searchParams.get("code");
+    if (url.searchParams.has("error")) {
+      window.history.replaceState({}, "", "/frontend/");
+      setLoginError(
+        "GitHub authorization was declined or interrupted. You can sign in again or continue as a guest.",
+      );
+      return;
+    }
     if (code === null) {
       return;
     }
@@ -174,7 +182,11 @@ export function HomeScreen({ stage, setStage }: HomeScreenProps): JSX.Element {
           dispatch(login({ userId: newUserId, userKey }));
         }
       } catch (error) {
-        console.error(error);
+        setLoginError(
+          error instanceof Error
+            ? error.message
+            : "GitHub login failed. Please try again.",
+        );
       } finally {
         setIsLoading(false);
       }
@@ -198,6 +210,11 @@ export function HomeScreen({ stage, setStage }: HomeScreenProps): JSX.Element {
     >
       <div className="flex flex-col">
         <div className="m-4 rounded-sm">
+          {loginError && (
+            <p role="alert" className="alert alert-error">
+              {loginError}
+            </p>
+          )}
           <div className="lg:p-4">
             <h1 className="text-2xl text-base-content/70 font-semibold">
               {STAGE_LABELS[stage].title}
@@ -216,7 +233,9 @@ export function HomeScreen({ stage, setStage }: HomeScreenProps): JSX.Element {
                     .
                   </p>
                   <p>
-                    {privateAccess ? (
+                    {privateAccess === null ? (
+                      "Account permissions have not been verified."
+                    ) : privateAccess ? (
                       <>
                         You granted GitHub-Stats-Extended access to both your{" "}
                         <b>public and private</b> contributions.

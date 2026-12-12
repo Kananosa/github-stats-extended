@@ -10,6 +10,7 @@ import { parseBoolean } from "../common/ops.js";
 import { renderError } from "../common/render.js";
 import { fetchGist } from "../fetchers/gist.js";
 
+import { loadCardData } from "./api-result.js";
 import type { ApiResult } from "./api-result.js";
 
 /** Query params the gist endpoint accepts, on top of the shared color params. */
@@ -36,6 +37,7 @@ const SAFE_PATTERN = /^[-\w/.,]+$/;
  * @param query.hide_border Whether to hide the card border.
  * @param query.disable_animations Whether to disable all animations.
  * @param pat Optional PAT override.
+ * @param resolveData Supplies reduced card data for a preview.
  * @returns The rendered card, or a rendered error.
  */
 export default async (
@@ -49,6 +51,7 @@ export default async (
     ...remainingParams
   }: GistApiQuery,
   pat: string | null = null,
+  resolveData = loadCardData,
 ): Promise<ApiResult> => {
   const colorParams = pickColorParams(remainingParams);
 
@@ -91,7 +94,7 @@ export default async (
   }
 
   try {
-    const gistData = await fetchGist(id, pat);
+    const gistData = await resolveData(() => fetchGist(id, pat));
 
     return {
       status: "success",

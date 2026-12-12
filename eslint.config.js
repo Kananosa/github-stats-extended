@@ -167,6 +167,15 @@ export default defineConfig(
     },
   },
   {
+    name: "Workers ambient declarations",
+    files: ["apps/workers/**/*.d.ts"],
+    rules: {
+      "@typescript-eslint/no-unnecessary-boolean-literal-compare": "off",
+      "@typescript-eslint/no-unnecessary-condition": "off",
+      "@typescript-eslint/no-useless-default-assignment": "off",
+    },
+  },
+  {
     files: ["apps/backend/**/*.{js}"],
     languageOptions: {
       globals: {

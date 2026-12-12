@@ -4,49 +4,51 @@ One Worker serves the five card endpoints, the Wizard at `/frontend/`, the docum
 
 ## Run locally
 
-Use Node 24 and the version of pnpm pinned in the root `package.json`. From the repository root:
+Install **Node 24.x** and activate the exact pnpm release pinned in the root `package.json`. With Corepack installed, run these commands from the repository root in a shell or PowerShell.
 
 ```sh
+corepack enable
+corepack install
 pnpm install --frozen-lockfile
-pnpm --filter ./apps/workers build
 cd apps/workers
 pnpm exec wrangler d1 migrations apply DB --local
 pnpm dev
 ```
 
-Open `http://localhost:8787/frontend/`. The guest Wizard has fixture previews. For live GitHub cards set `PAT_1` in the ignored `apps/workers/.dev.vars` file. Number additional tokens `PAT_2`, `PAT_3`, and so on. The Worker rotates between them on rejection or rate limiting. WakaTime uses its own API. For local OAuth, register a GitHub OAuth application with callback `http://localhost:8787/frontend` and use that exact value for `OAUTH_REDIRECT_URI`.
+Open `/frontend/` at the address printed by Wrangler. For a specific local port use `pnpm dev --port 8788`. `pnpm dev` builds the current core and frontend, then starts Wrangler. Wrangler reloads Worker source changes. After editing the core or frontend, run `pnpm build` in another terminal in `apps/workers` and reload the page. The root `pnpm build:workers` command builds the same artifacts. `pnpm build:frontend` produces the separate Docker/Vercel frontend.
 
-| Binding or setting                                                                       | How it is used                                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DB`                                                                                     | D1 database with all tracked migrations. The all-zero UUID in `wrangler.jsonc` is for local setup.                                                                                                                                                  |
-| `ASSETS`, `VERSION`                                                                      | Wrangler binds the built files and version metadata. Version changes isolate cache entries and unfinished work.                                                                                                                                     |
-| `PAT_1`, `PAT_2`, …                                                                      | Secrets for GitHub-backed cards. Use public-only tokens for a public instance.                                                                                                                                                                      |
-| `PUBLIC_ONLY_PATS`                                                                       | Set the string `"true"` only when **every** instance PAT can access public data only. Enables shared caching of eligible GitHub aggregates. A PAT with access to private repositories can change aggregate totals even on requests without a login. |
-| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_REDIRECT_URI`                           | Enable public/private login, downgrade and grant revocation. The Workers Wizard starts authorization at a same-origin endpoint which reads runtime settings.                                                                                        |
-| `TOKEN_ENCRYPTION_KEY`                                                                   | Required for account token storage. Use a 32-byte key in base64 or hex. The first key in a comma-separated list encrypts, and all listed keys can decrypt.                                                                                          |
-| `WHITELIST`, `GIST_WHITELIST`, `EXCLUDE_REPO`, `FETCH_MULTI_PAGE_STARS`, `CACHE_SECONDS` | Existing backend options. `FETCH_MULTI_PAGE_STARS` accepts `true` for all pages or a positive page count, with one page by default. Signed-in Wizard previews use up to ten pages.                                                                  |
-| `SITE_ORIGIN`                                                                            | Optional **build-time** origin for the Astro sitemap and canonical links. Pass your public origin when building production assets. Card and OAuth URLs in the Wizard use the current origin.                                                        |
+Guest previews use fixtures. For live GitHub cards set `PAT_1` in the ignored `apps/workers/.dev.vars` file. Number additional tokens `PAT_2`, `PAT_3`, and so on. WakaTime uses its own API. For local OAuth, register a GitHub OAuth application with a callback at the Wrangler origin followed by `/frontend` and use the same URL for `OAUTH_REDIRECT_URI`.
 
-From `apps/workers`, run `pnpm test:workers` after the build to exercise workerd, local D1, the Cache API, static assets and mocked upstreams. `pnpm dry-run` bundles the deployable entry without uploading. Rebuild after editing core or frontend sources. The `nodejs_als` flag exposes `AsyncLocalStorage` to carry per-request configuration, credentials and budgets through the existing async fetchers. Both the HTTP handler and outbound transport use Fetch. [Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#nodejs-asynclocalstorage)
+| Binding or setting                                             | Purpose                                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DB`                                                           | D1 database with all tracked migrations for accounts and resumable calculations. The all-zero UUID is reserved for local setup.                                                                                          |
+| `ASSETS`, `VERSION`                                            | Wrangler binds the built files and version metadata. New versions get fresh cache entries.                                                                                                                               |
+| `PAT_1`, `PAT_2`, …                                            | GitHub credentials for instance-backed cards. Use public-only tokens for a public instance.                                                                                                                              |
+| `PUBLIC_ONLY_PATS`                                             | Set to `"true"` when **every** instance PAT can access public data only. Enables shared caching of eligible public GitHub aggregates. A private-capable instance PAT can change totals even on requests without a login. |
+| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_REDIRECT_URI` | Runtime settings for public/private login, downgrade and grant revocation.                                                                                                                                               |
+| `TOKEN_ENCRYPTION_KEY`                                         | Account token storage uses a 32-byte key in base64 or hex. The first key in a comma-separated list encrypts, and the full list can decrypt.                                                                              |
+| `WHITELIST`, `GIST_WHITELIST`, `EXCLUDE_REPO`                  | Comma-separated names or a JSON array of names.                                                                                                                                                                          |
+| `FETCH_MULTI_PAGE_STARS`                                       | Set `true` for all pages or a positive page count. Defaults to one page.                                                                                                                                                 |
+| `CACHE_SECONDS`                                                | Override the default card cache duration in seconds. Zero turns off caching.                                                                                                                                             |
+| `UPSTREAM_TIMEOUT_MS`                                          | Timeout for an upstream attempt including redirects. Defaults to 15000 ms and accepts integers from 1 to 60000.                                                                                                          |
+| `SITE_ORIGIN`                                                  | Canonical site origin for the built sitemap and pages. Set in `wrangler.jsonc` vars or in the build environment. Production builds require an HTTPS origin. Local builds default to `http://localhost:8787`.             |
+
+From `apps/workers`, run `pnpm build` and `pnpm test:workers` for local workerd, D1, cache, asset and mocked upstream tests. The `nodejs_als` flag exposes `AsyncLocalStorage` to carry per-request configuration, credentials and budgets through the existing async fetchers. [Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#nodejs-asynclocalstorage)
 
 ## Production setup
 
-The following commands create or change remote resources. Run them when ready to provision the deployment. Commands are relative to `apps/workers` unless stated otherwise.
+Run the following from `apps/workers`.
 
-1. Sign in with `pnpm exec wrangler login`, then run `pnpm exec wrangler d1 create github-stats-extended`. Replace `database_id` in `wrangler.jsonc` with the returned UUID and keep the binding name `DB` and the `migrations_dir` setting.
-2. Set non-secret values under `vars` in `wrangler.jsonc` or in your deployment configuration. For OAuth, set `OAUTH_CLIENT_ID` and `OAUTH_REDIRECT_URI`; register exactly that callback URL with GitHub (for example `https://stats.example.com/frontend`). Set `PUBLIC_ONLY_PATS = "true"` if your instance meets the public-only condition above.
-3. Apply the production schema with `pnpm exec wrangler d1 migrations apply DB --remote`. Use `pnpm exec wrangler d1 migrations list DB --remote` to check for outstanding migrations.
-4. From the **repository root**, run `SITE_ORIGIN=https://stats.example.com pnpm --filter ./apps/workers build`. From `apps/workers`, run `pnpm dry-run`, then `pnpm exec wrangler deploy`. On a fresh Worker, provision the secrets below before directing traffic to it. On an existing Worker, keep the current secrets when updating code.
+1. Sign in with `pnpm exec wrangler login`. Select your account's **Workers & Pages** overview and find or register its `workers.dev` subdomain. The default hostname is `<name>.<account-subdomain>.workers.dev`, with `name` from `wrangler.jsonc`. You can select a custom hostname as the canonical origin instead. [Cloudflare workers.dev subdomains](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+2. Run `pnpm exec wrangler d1 create github-stats-extended`. Replace `database_id` in `wrangler.jsonc` with the returned UUID. Set `vars.SITE_ORIGIN` to your canonical HTTPS origin, for example `https://stats.example.com`. For public-only instance tokens, set `vars.PUBLIC_ONLY_PATS` to `"true"`. Wrangler preserves dashboard variables on deployment. Put settings used by the static build, including `SITE_ORIGIN`, in the local config or build environment.
+3. Run `pnpm dry-run` to validate the D1 ID and origin, clean and build the Workers assets, and bundle the Worker locally. Run **`pnpm run deploy`** to build, check the bundle, apply outstanding D1 migrations remotely and deploy. The command stops if any step fails. Add a custom domain under **Workers & Pages → your Worker → Settings → Domains & Routes** if applicable. [Cloudflare custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+4. Set `PAT_1` with `pnpm exec wrangler secret put PAT_1`. Add additional PATs using the next numbered name.
+5. To enable accounts, register a GitHub OAuth app using the canonical origin followed by `/frontend` as the callback. Set `OAUTH_CLIENT_ID` and `OAUTH_REDIRECT_URI` in `wrangler.jsonc` vars. Store `OAUTH_CLIENT_SECRET` and `TOKEN_ENCRYPTION_KEY` using `pnpm exec wrangler secret put NAME`. Generate the key with `openssl rand -base64 32` or an equivalent secure generator, and keep a recoverable copy. Run `pnpm run deploy` after changing vars or the origin. Use the callback hostname for login and account management when serving cards on multiple hostnames.
+6. Check `/api/status/up?type=json`, a real card, `/frontend/docs/` and the OAuth flow on the canonical origin.
 
-   ```sh
-   pnpm exec wrangler secret put PAT_1
-   pnpm exec wrangler secret put OAUTH_CLIENT_SECRET
-   pnpm exec wrangler secret put TOKEN_ENCRYPTION_KEY
-   ```
+### Upgrade an existing deployment
 
-   Each command prompts for its value. Generate a random 32-byte key locally with `openssl rand -base64 32`. Store a recoverable copy. Additional PATs use the same `secret put` command with the next numbered name. OAuth secrets are needed only for account features.
-
-5. Use the assigned `workers.dev` URL or configure a custom domain in **Workers & Pages → your Worker → Settings → Domains & Routes → Add → Custom Domain**. Update the GitHub callback and public origin to match. Check `/api/status/up?type=json`, a real card URL and `/frontend/docs/` on the final hostname. [Cloudflare custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+Update the checkout and run `pnpm install --frozen-lockfile` from the repository root using Node 24.x. Preserve the instance's database UUID, origin and settings. From `apps/workers`, run `pnpm exec wrangler d1 migrations list DB --remote` to review pending migrations and `pnpm run deploy` to rebuild, migrate and publish. A failed deploy after a successful migration can be retried. Keep new migrations compatible with the running Worker because it continues to serve during the upgrade.
 
 ## Storage, cache and resuming large cards
 
@@ -58,15 +60,25 @@ Cache entries and the best-effort merging of simultaneous public misses are loca
 
 To verify Cache API operation on the deployed hostname, set `CARD_URL` to a cache-eligible public card with a fresh `custom_title`. Run `curl -sS -D - -o /dev/null "$CARD_URL"` twice from the same location. Expect `X-GSE-Cache: MISS` followed by `X-GSE-Cache: HIT` within its TTL. The Worker emits `HIT` only on a successful `caches.default.match`. An absent header can indicate a cache bypass. The dashboard editor and Playground do not exercise production cache storage. [Cloudflare Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/)
 
-For a large cold card, the Worker checkpoints between upstream calls. A pending request returns **HTTP 202**, `Retry-After: 1` and `no-store`. Request the **same URL** again to continue. The Wizard also provides a manual continuation action. A README viewer or image proxy may require a refresh. A pending SVG displays progress text and never presents a partial total as the final card. Ordinary requests within budget complete in one response. No requests means no regeneration or polling.
+Large cold cards checkpoint between upstream calls. A slice normally allows up to 32 upstream attempts. A public README embed can continue through up to three same-origin redirects on one image fetch if the image client follows them. Very large cards can still return **HTTP 202** with `Retry-After: 1` and `no-store`; request the original URL again to continue. Status clients should also handle 202 when the full set of PATs exceeds the per-invocation budget. No partial total is published as complete. Ordinary requests within budget complete in one response.
 
-D1 stores cursors, reduced statistics, completed searches and, for cross-year deduplication, temporary repository names that can be private. Progress is scoped to the deployment, options and current authorization. Compare-and-swap updates handle concurrent resumes. The progress expires after six idle hours and cannot then be resumed. Completion and later progress writes reclaim expired data in bounded batches. An idle instance can retain logically expired rows until the next cleanup. Each resume consumes another Worker request and may consume D1 reads and writes.
+D1 stores cursors, reduced statistics, completed searches and, for cross-year deduplication, temporary repository names that can be private. Progress is scoped to the options and authorization. The same D1 binding can resume compatible work across hosts and Worker versions. Compare-and-swap updates handle concurrent resumes. Progress expires after six idle hours. Completion and later progress writes reclaim expired data in bounded batches. Each resume consumes another Worker request and may consume D1 reads and writes.
 
 ## Token key rotation
 
-Keep previous keys configured until active accounts have reauthorized or their stored tokens have been re-encrypted. Set the secret to `new-key,old-key`; newly stored tokens use the new key. From `apps/workers`, run `pnpm rotate-tokens` against your local migrated D1 to exercise the maintenance operation. It reads the configured secret from your local development settings or `TOKEN_ENCRYPTION_KEY` in the invoking process. It reports counts only. The CLI works in pages of 16, and conditional writes protect concurrent logins.
+Keep a recoverable copy of both keys. Set the deployed `TOKEN_ENCRYPTION_KEY` to `new-key,old-key` using Wrangler's secret prompt. Sign in again through the canonical production Wizard with your own GitHub account. Its token will be encrypted with the deployed first key; the rotation CLI uses that row to check the operator's first key before writing.
 
-For an operator-approved production rotation, use a temporary copy of the Wrangler config **in the same directory**, set `remote: true` on its `DB` entry, confirm its UUID, authenticate Wrangler and supply the same ordered `TOKEN_ENCRYPTION_KEY` securely to your local environment. Run `pnpm rotate-tokens --config wrangler.rotation.jsonc --remote`. This uses Wrangler's remote D1 binding and performs writes. Repeat after fixing any unreadable rows before removing the old key. Keep account secrets out of config files. Remote rotation requires Cloudflare credentials; the automated tests exercise local D1.
+From `apps/workers`, `pnpm rotate-tokens --dry-run` checks a local migrated D1 database. The CLI uses `TOKEN_ENCRYPTION_KEY` from the invoking environment or local development settings and prints counts. Use `--apply` to write locally. A scan stops writes when the supplied keys cannot decrypt every row. Conditional writes protect concurrent logins.
+
+For a production rotation, copy `wrangler.jsonc` to the ignored `wrangler.rotation.jsonc` in the same directory. Set `remote: true` on its `DB` binding and verify the UUID. Supply the same ordered key list securely to the local process. Replace `YOUR_LOGIN` with the GitHub login you just used on the deployed Worker.
+
+```sh
+pnpm rotate-tokens --config wrangler.rotation.jsonc --remote --dry-run --verify-user YOUR_LOGIN
+pnpm rotate-tokens --config wrangler.rotation.jsonc --remote --apply --verify-user YOUR_LOGIN
+pnpm rotate-tokens --config wrangler.rotation.jsonc --remote --dry-run --verify-user YOUR_LOGIN
+```
+
+Remove the old key from the deployed secret only after the final scan reports zero candidates and zero unreadable rows.
 
 ## Free-plan limits
 

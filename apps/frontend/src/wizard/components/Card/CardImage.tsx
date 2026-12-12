@@ -12,6 +12,7 @@ interface CardImageProps {
   stage: number;
   compact?: boolean;
   className?: string;
+  onReady?: (ready: boolean) => void;
   /** Forwarded to `SvgInline`'s shadow-root host. */
   ref?: Ref<HTMLDivElement>;
 }
@@ -21,6 +22,7 @@ export const CardImage = ({
   stage,
   compact = false,
   className,
+  onReady,
   ref,
 }: CardImageProps) => {
   // `client=wizard` marks requests coming from the wizard preview.
@@ -54,10 +56,14 @@ export const CardImage = ({
   return (
     <div ref={hostRef} className={clsx("w-full relative", className)}>
       {lazy && !visible ? (
-        <div aria-hidden="true" className="skeleton w-[450px] h-[245px]" />
+        <div
+          aria-hidden="true"
+          className="skeleton w-[450px] max-w-full h-[245px]"
+        />
       ) : (
         <SvgInline
-          className="object-cover"
+          className="object-cover max-w-full"
+          onReady={onReady}
           url={fullImageSrc}
           compact={compact}
           stage={stage}

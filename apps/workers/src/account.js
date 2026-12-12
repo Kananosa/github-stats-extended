@@ -3,6 +3,7 @@ import { UserDatabase } from "./database.js";
 const routes = new Set([
   "/api/oauth/authorize",
   "/api/oauth/settings",
+  "/api/oauth/availability",
   "/api/authenticate",
   "/api/user-access",
   "/api/delete-user",
@@ -36,6 +37,12 @@ function oauthCookie(request, value, age) {
 
 /** @returns {Response} GitHub authorization redirect with a fresh CSRF state. */
 function beginLogin(request, env, privateAccess) {
+  const origin = new URL(env.OAUTH_REDIRECT_URI).origin;
+  if (new URL(request.url).origin !== origin) {
+    return redirect(
+      `${origin}/api/oauth/authorize?mode=${privateAccess ? "private" : "public"}`,
+    );
+  }
   const state = crypto.randomUUID();
   const url = new URL("https://github.com/login/oauth/authorize");
   url.searchParams.set("client_id", env.OAUTH_CLIENT_ID);
@@ -182,6 +189,19 @@ export async function handleAccount(request, env) {
         ...Object.fromEntries(await readForm(request)),
       };
     }
+    const oauthConfigured = Boolean(
+      env.OAUTH_CLIENT_ID &&
+      env.OAUTH_CLIENT_SECRET &&
+      env.OAUTH_REDIRECT_URI &&
+      env.DB?.prepare &&
+      env.TOKEN_ENCRYPTION_KEY,
+    );
+    if (path === "/api/oauth/availability") {
+      return Response.json(
+        { enabled: oauthConfigured },
+        { headers: privateHeaders },
+      );
+    }
     if (path === "/api/oauth/settings") {
       if (!env.OAUTH_CLIENT_ID) {
         throw new AccountError(503, "Configure OAUTH_CLIENT_ID.");
@@ -194,13 +214,11 @@ export async function handleAccount(request, env) {
       ["/api/oauth/authorize", "/api/authenticate", "/api/downgrade"].includes(
         path,
       ) &&
-      (!env.OAUTH_CLIENT_ID ||
-        !env.OAUTH_CLIENT_SECRET ||
-        !env.OAUTH_REDIRECT_URI)
+      !oauthConfigured
     ) {
       throw new AccountError(
         503,
-        "Configure OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET and OAUTH_REDIRECT_URI.",
+        "GitHub sign-in requires OAuth settings, account storage and an encryption key on this instance.",
       );
     }
     if (path === "/api/oauth/authorize") {
@@ -224,7 +242,6 @@ export async function handleAccount(request, env) {
     }
     if (path === "/api/user-access") {
       if (!account.token) {
-        await users.deleteUserIfCurrent(key, account.authRevision);
         throw new AccountError(404, "user must log in again");
       }
       return Response.json(
@@ -263,15 +280,32 @@ export async function handleAccount(request, env) {
     }
     return beginLogin(request, env, false);
   } catch (error) {
-    if (error instanceof AccountError) {
-      return new Response(error.message, {
-        status: error.status,
-        headers: privateHeaders,
-      });
+    const status = error instanceof AccountError ? error.status : 503;
+    const message =
+      error instanceof AccountError
+        ? error.message
+        : /TOKEN_ENCRYPTION_KEY/.test(error.message)
+          ? "Configure TOKEN_ENCRYPTION_KEY with valid 32-byte keys."
+          : "Account storage is unavailable. Check the DB binding and apply D1 migrations.";
+    if (
+      [
+        "/api/oauth/authorize",
+        "/api/oauth/settings",
+        "/api/downgrade",
+      ].includes(path) &&
+      request.headers.get("Accept")?.includes("text/html")
+    ) {
+      return new Response(
+        `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GitHub account access</title><main><h1>GitHub account access</h1><p>${message}</p><a href="/frontend/">Return to the Wizard</a></main></html>`,
+        {
+          status,
+          headers: {
+            ...privateHeaders,
+            "Content-Type": "text/html; charset=utf-8",
+          },
+        },
+      );
     }
-    const message = /TOKEN_ENCRYPTION_KEY/.test(error.message)
-      ? "Configure TOKEN_ENCRYPTION_KEY with valid 32-byte keys."
-      : "Account storage is unavailable. Check the DB binding and apply D1 migrations.";
-    return new Response(message, { status: 503, headers: privateHeaders });
+    return new Response(message, { status, headers: privateHeaders });
   }
 }

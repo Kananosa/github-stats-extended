@@ -1,7 +1,5 @@
 import axios from "axios";
 
-import { ORIGIN } from "./constants";
-
 // See https://github.com/stats-organization/github-stats-extended/pull/27#discussion_r2712184285
 const fetchWakatimeStats = async ({
   username,
@@ -15,7 +13,7 @@ const fetchWakatimeStats = async ({
   }
 
   const res = await axios.get<unknown>(
-    `${ORIGIN}/api/wakatime-proxy?username=${username}`,
+    `${window.location.origin}/api/wakatime-proxy?username=${username}`,
   );
 
   return res.data;

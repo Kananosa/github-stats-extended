@@ -69,11 +69,15 @@ export async function withProgress({ db, identity, shouldPause }, render) {
       // Drive indexed lookups from this slice, even for very large saved sets.
       const overlap = await db
         .prepare(
-          `SELECT count(*) AS matches FROM json_each(?1) AS n
-        CROSS JOIN card_progress_repos AS r ON r.generation = ?2 AND r.name = n.value`,
+          `SELECT (SELECT count(*) FROM json_each(?1) AS n
+        CROSS JOIN card_progress_repos AS r ON r.generation = ?2 AND r.name = n.value) AS matches
+        FROM card_progress WHERE generation=?2 AND revision=?3`,
         )
-        .bind(JSON.stringify([...names]), generation)
+        .bind(JSON.stringify([...names]), generation, row.revision)
         .first("matches");
+      if (overlap === null) {
+        pause();
+      } // A concurrent writer replaced the saved name set.
       return row.repo_count + names.size - overlap;
     },
   };
@@ -89,7 +93,7 @@ export async function withProgress({ db, identity, shouldPause }, render) {
     if (row) {
       // Unlink the finished generation. An overlapping request must never delete
       // its successor. Reclaim potentially large sets in bounded chunks.
-      const [released] = await db.batch([
+      await db.batch([
         db
           .prepare(
             `UPDATE card_progress SET request_key=NULL, expires_at=0 WHERE generation=?1 AND revision=?2`,
@@ -97,9 +101,6 @@ export async function withProgress({ db, identity, shouldPause }, render) {
           .bind(generation, row.revision),
         ...cleanup(db, now),
       ]);
-      if (!released.meta.changes) {
-        return { pending: true };
-      }
     }
     return { pending: false, value };
   }
