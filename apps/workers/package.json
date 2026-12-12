@@ -1,0 +1,14 @@
+{
+  "name": "@stats-organization/github-stats-extended-workers",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:d1": "node --test tests/database.test.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.0",
+    "miniflare": "4.20260131.0",
+    "workerd": "1.20260131.0",
+    "wrangler": "4.62.0"
+  }
+}
