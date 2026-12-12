@@ -1,6 +1,6 @@
 # Workers port review
 
-Baseline `3679c7a6`. This review covers the runtime spike and D1 storage layer. The application entry point, response cache and Static Assets integration are pending review.
+Historical review at baseline `3679c7a6`, before implementing the Workers entry point. The approved design resumes large cards across incoming requests. For the implemented behavior, configuration and verification steps, see the [deployment guide](cloudflare-workers.md).
 
 ## Runtime and API
 

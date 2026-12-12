@@ -47,6 +47,14 @@ jobs:
       - name: Run tests
         run: pnpm run test
 
+      - name: Build and test the Workers target locally
+        if: runner.os == 'Linux'
+        working-directory: apps/workers
+        run: |
+          pnpm build
+          pnpm test:workers
+          pnpm dry-run
+
       - name: Run benchmarks
         run: pnpm --filter ./apps/backend/ run bench
 
