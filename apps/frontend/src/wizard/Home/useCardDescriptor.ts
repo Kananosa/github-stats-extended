@@ -1,12 +1,11 @@
-import axios from "axios";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import {
   DEMO_GIST,
   DEMO_REPO,
   DEMO_USER,
   DEMO_WAKATIME_USER,
-  HOST,
+  ORIGIN,
 } from "../../constants";
 import { CardType } from "../models/CardType";
 import type { CardUrlBuilder } from "../models/CardUrl";
@@ -30,8 +29,7 @@ interface UseCardDescriptorOptions {
 }
 
 /**
- * Resolve the per-card metadata (guest hint + link) for the display stage,
- * fetching the Gist's public URL as a side effect when needed.
+ * Resolve the per-card metadata (guest hint + link) for the display stage.
  */
 export function useCardDescriptor({
   selectedCard,
@@ -41,25 +39,9 @@ export function useCardDescriptor({
   wakatimeUser,
   gist,
 }: UseCardDescriptorOptions): CardDescriptor {
-  const [gistUrl, setGistUrl] = useState("");
-
-  useEffect(() => {
-    async function fetchGistURL() {
-      try {
-        const result = await axios.get<{ html_url: string }>(
-          `https://api.github.com/gists/${gist}`,
-        );
-        setGistUrl(result.data.html_url);
-      } catch (error) {
-        console.error(error);
-      }
-    }
-    void fetchGistURL();
-  }, [gist]);
-
   return useMemo<CardDescriptor>(() => {
     const pinRepo = repo.includes("/") ? repo : `${userId}/${repo}`;
-    const statsCardLink = themeBuilder.toApiUrl(HOST);
+    const statsCardLink = themeBuilder.toApiUrl(ORIGIN);
 
     const descriptors: Record<CardType, CardDescriptor> = {
       [CardType.STATS]: {
@@ -76,7 +58,7 @@ export function useCardDescriptor({
       },
       [CardType.GIST]: {
         guestHint: `Gist ID "${DEMO_GIST}"`,
-        link: gistUrl,
+        link: `https://gist.github.com/${encodeURIComponent(gist)}`,
       },
       [CardType.WAKATIME]: {
         guestHint: `WakaTime username "${DEMO_WAKATIME_USER}"`,
@@ -85,5 +67,5 @@ export function useCardDescriptor({
     };
 
     return descriptors[selectedCard];
-  }, [selectedCard, themeBuilder, repo, userId, gistUrl, wakatimeUser]);
+  }, [selectedCard, themeBuilder, repo, userId, gist, wakatimeUser]);
 }

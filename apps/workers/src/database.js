@@ -24,12 +24,13 @@ export class UserDatabase {
     await this.#db
       .prepare(
         `
-      INSERT INTO authenticated_users (user_id, access_token, user_key, private_access)
-      VALUES (?1, ?2, ?3, ?4)
+      INSERT INTO authenticated_users (user_id, access_token, user_key, private_access, auth_revision)
+      VALUES (?1, ?2, ?3, ?4, ?5)
       ON CONFLICT (user_id) DO UPDATE SET
         access_token = excluded.access_token,
         user_key = excluded.user_key,
-        private_access = excluded.private_access
+        private_access = excluded.private_access,
+        auth_revision = excluded.auth_revision
     `,
       )
       .bind(
@@ -37,6 +38,7 @@ export class UserDatabase {
         await cipher.encrypt(accessToken, userId),
         userKey ?? null,
         privateAccess ? 1 : 0,
+        crypto.randomUUID(),
       )
       .run();
   }
@@ -58,6 +60,7 @@ export class UserDatabase {
     }
     return {
       userId: row.user_id,
+      authRevision: row.auth_revision,
       token,
       privateAccess: row.private_access === 1,
     };
@@ -68,7 +71,7 @@ export class UserDatabase {
       this.#db
         .prepare(
           `
-      SELECT user_id, access_token, private_access FROM authenticated_users WHERE user_id = ?1
+      SELECT user_id, access_token, private_access, auth_revision FROM authenticated_users WHERE user_id = ?1
     `,
         )
         .bind(userId),
@@ -80,7 +83,7 @@ export class UserDatabase {
       this.#db
         .prepare(
           `
-      SELECT user_id, access_token, private_access FROM authenticated_users WHERE user_key = ?1
+      SELECT user_id, access_token, private_access, auth_revision FROM authenticated_users WHERE user_key = ?1
     `,
         )
         .bind(userKey ?? null),
@@ -91,6 +94,16 @@ export class UserDatabase {
     const result = await this.#db
       .prepare("DELETE FROM authenticated_users WHERE user_key = ?1")
       .bind(userKey ?? null)
+      .run();
+    return result.meta.changes;
+  }
+
+  async deleteUserIfCurrent(userKey, authRevision) {
+    const result = await this.#db
+      .prepare(
+        "DELETE FROM authenticated_users WHERE user_key = ?1 AND auth_revision = ?2",
+      )
+      .bind(userKey, authRevision)
       .run();
     return result.meta.changes;
   }

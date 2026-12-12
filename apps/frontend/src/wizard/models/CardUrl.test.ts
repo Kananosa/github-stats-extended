@@ -60,13 +60,13 @@ describe("cardUrl", () => {
     ).toBe("?username=john&show=a%2Cb%2Cc");
   });
 
-  it("builds an absolute api url with the given host", () => {
+  it("builds an absolute api url with the given origin", () => {
     expect(
       cardUrl(CardType.STATS)
         .username("john")
         .client("wizard")
-        .toApiUrl("example.com"),
-    ).toBe("https://example.com/api?username=john&client=wizard");
+        .toApiUrl("http://localhost:4321"),
+    ).toBe("http://localhost:4321/api?username=john&client=wizard");
   });
 
   it("applies a theme via the universal setter", () => {

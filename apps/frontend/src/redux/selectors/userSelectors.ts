@@ -16,7 +16,7 @@ export const useIsAuthenticated = (): boolean => {
   });
 };
 
-export const usePrivateAccess = (): string | null => {
+export const usePrivateAccess = (): boolean | null => {
   return useSelector((state: StoreState) => state.user.privateAccess);
 };
 

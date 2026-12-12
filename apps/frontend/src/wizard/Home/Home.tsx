@@ -157,14 +157,22 @@ export function HomeScreen({ stage, setStage }: HomeScreenProps): JSX.Element {
     }
 
     const tempPrivateAccess = url.searchParams.get("mode") === "private";
-    window.history.pushState({}, "", `${url.origin}/frontend`);
+    const state = url.searchParams.get("state");
+    window.history.replaceState({}, "", `${url.origin}/frontend`);
 
     async function exchangeCode(code: string) {
       setIsLoading(true);
       try {
         const userKey = uuidv4();
-        const newUserId = await authenticate(code, tempPrivateAccess, userKey);
-        dispatch(login({ userId: newUserId, userKey }));
+        const newUserId = await authenticate(
+          code,
+          tempPrivateAccess,
+          userKey,
+          state,
+        );
+        if (newUserId) {
+          dispatch(login({ userId: newUserId, userKey }));
+        }
       } catch (error) {
         console.error(error);
       } finally {

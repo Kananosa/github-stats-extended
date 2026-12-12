@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { Miniflare } from "miniflare";
 
 import { AccessTokenCipher } from "../../backend/src/common/tokenEncryption.js";
+
+import { applyMigrations } from "./fixtures/migrations.js";
 
 test("Workers D1 user storage and backend cipher interoperability", async (t) => {
   const key = randomBytes(32);
@@ -30,17 +31,7 @@ test("Workers D1 user storage and backend cipher interoperability", async (t) =>
   const db = await runtime.getD1Database("DB");
   const users = await runtime.getWorker();
 
-  const sql = await readFile(
-    new URL("../migrations/0001_authenticated_users.sql", import.meta.url),
-    "utf8",
-  );
-  await db.batch(
-    sql
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => db.prepare(s)),
-  );
+  await applyMigrations(db);
 
   const stored = (name) =>
     db

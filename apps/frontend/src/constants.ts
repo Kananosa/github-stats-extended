@@ -1,14 +1,23 @@
 export const USE_LOGGER = true as boolean;
 
 // injected at container startup; see apps/backend/docker-entrypoint.sh
-export const CLIENT_ID = "__OAUTH_CLIENT_ID__";
+const CLIENT_ID = "__OAUTH_CLIENT_ID__";
 
 export const HOST = window.location.host;
 
-const REDIRECT_URI = `https://${HOST}/frontend`;
+export const ORIGIN = window.location.origin;
+export const WORKERS = import.meta.env.PUBLIC_WORKERS === "true";
+const REDIRECT_URI = `${ORIGIN}/frontend`;
 
-export const GITHUB_PRIVATE_AUTH_URL = `https://github.com/login/oauth/authorize?scope=user,repo&client_id=${CLIENT_ID}&redirect_uri=${REDIRECT_URI}?mode=private`;
-export const GITHUB_PUBLIC_AUTH_URL = `https://github.com/login/oauth/authorize?client_id=${CLIENT_ID}&redirect_uri=${REDIRECT_URI}?mode=public`;
+export const GITHUB_PRIVATE_AUTH_URL = WORKERS
+  ? "/api/oauth/authorize?mode=private"
+  : `https://github.com/login/oauth/authorize?scope=user,repo&client_id=${CLIENT_ID}&redirect_uri=${REDIRECT_URI}?mode=private`;
+export const GITHUB_PUBLIC_AUTH_URL = WORKERS
+  ? "/api/oauth/authorize?mode=public"
+  : `https://github.com/login/oauth/authorize?client_id=${CLIENT_ID}&redirect_uri=${REDIRECT_URI}?mode=public`;
+export const GITHUB_APP_SETTINGS_URL = WORKERS
+  ? "/api/oauth/settings"
+  : `https://github.com/settings/connections/applications/${CLIENT_ID}`;
 
 export const DEMO_USER = "anuraghazra" as string;
 export const DEMO_REPO = "anuraghazra/github-readme-stats" as string;

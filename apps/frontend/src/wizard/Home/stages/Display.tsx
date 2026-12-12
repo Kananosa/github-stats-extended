@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { toast } from "react-toastify";
 import type { ToastOptions } from "react-toastify";
 
-import { HOST } from "../../../constants";
+import { ORIGIN } from "../../../constants";
 import { CardImage } from "../../components/Card/CardImage";
 import { downloadSvgAsPng } from "../../components/Card/downloadSvgAsPng";
 import { getCardThemeBackdrop } from "../../components/Card/themeBackdrop";
@@ -73,7 +73,7 @@ export function DisplayStage({
               variant="primary"
               className={BUTTON_CLASS}
               onClick={() => {
-                copy(`[![GitHub Stats](${card.toApiUrl(HOST)})](${link})`);
+                copy(`[![GitHub Stats](${card.toApiUrl(ORIGIN)})](${link})`);
               }}
             >
               Copy Markdown
@@ -82,7 +82,7 @@ export function DisplayStage({
               variant="soft"
               className={BUTTON_CLASS}
               onClick={() => {
-                copy(card.toApiUrl(HOST));
+                copy(card.toApiUrl(ORIGIN));
               }}
             >
               Copy URL

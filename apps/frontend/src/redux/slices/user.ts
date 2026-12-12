@@ -11,7 +11,7 @@ export interface UserState {
   userId: string | null;
   userKey: string | null;
   token: string | null;
-  privateAccess: string | null;
+  privateAccess: boolean | null;
 }
 
 function getFromLocalStorage(key: string): string | null {
@@ -60,10 +60,10 @@ const userSlice = createSlice({
     },
     setUserAccess: (
       state,
-      action: PayloadAction<{ token: string; privateAccess: string }>,
+      action: PayloadAction<{ token?: string; privateAccess: boolean }>,
     ) => {
       const { token, privateAccess } = action.payload;
-      state.token = token;
+      state.token = token ?? null;
       state.privateAccess = privateAccess;
     },
   },

@@ -1,11 +1,12 @@
 import { loadConfigFromEnv } from "@stats-organization/github-readme-stats-core";
-import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX, Ref, RefCallback } from "react";
 
 import { setShouldMock } from "../../../axios-override.js";
+import { WORKERS } from "../../../constants.js";
 import {
   useIsAuthenticated,
+  useUserKey,
   useUserToken,
 } from "../../../redux/selectors/userSelectors.js";
 import { renderCard } from "../../renderCard.js";
@@ -32,6 +33,8 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
 
   const [svg, setSvg] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [retry, setRetry] = useState<"continue" | "failed" | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const setContainer = useCallback<RefCallback<HTMLDivElement>>(
@@ -46,6 +49,7 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
     [ref],
   );
   const userToken = useUserToken();
+  const userKey = useUserKey();
   const isAuthenticated = useIsAuthenticated();
 
   // provide shouldMock to non-react code in axios-override.js
@@ -55,6 +59,7 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
 
   useEffect(() => {
     let isCurrent = true;
+    const controller = new AbortController();
 
     const loadSvg = async () => {
       const config: Record<string, string | undefined> = {
@@ -65,21 +70,42 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
       loadConfigFromEnv(config);
 
       setLoaded(false);
+      setRetry(null);
 
       let body: string;
 
-      if (isAuthenticated && (!userToken || userToken === "placeholderPAT")) {
+      if (
+        !WORKERS &&
+        isAuthenticated &&
+        (!userToken || userToken === "placeholderPAT")
+      ) {
         // waiting for backend call to private-access
         return;
       }
 
-      if (stage === 4 && !isAuthenticated) {
-        const res = await axios.get<string>(url);
-        if (res.status >= 300) {
-          console.error("failed to fetch SVG");
+      if (
+        (stage === 4 && !isAuthenticated) ||
+        (WORKERS && isAuthenticated && stage > 0)
+      ) {
+        const headers = new Headers();
+        if (isAuthenticated && userKey) {
+          headers.set("X-User-Key", userKey);
+        }
+        const response = await fetch(url, {
+          headers,
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (response.status === 202 && WORKERS) {
+          if (isCurrent) {
+            setRetry("continue");
+          }
           return;
         }
-        body = res.data;
+        if (!response.ok) {
+          throw new Error("Could not load the card preview.");
+        }
+        body = await response.text();
       } else {
         body = (await renderCard(url)).content;
       }
@@ -90,12 +116,17 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
       setSvg(body);
       setLoaded(true);
     };
-    void loadSvg();
+    void loadSvg().catch(() => {
+      if (isCurrent) {
+        setRetry("failed");
+      }
+    });
 
     return () => {
       isCurrent = false;
+      controller.abort();
     };
-  }, [userToken, isAuthenticated, url, stage]);
+  }, [userToken, userKey, isAuthenticated, url, stage, attempt]);
 
   useEffect(() => {
     if (loaded && svg && containerRef.current) {
@@ -113,6 +144,30 @@ export function SvgInline(props: SvgInlineProps): JSX.Element {
     }
   }, [loaded, svg]);
 
+  if (retry && !forceLoading) {
+    const message =
+      retry === "continue"
+        ? "More data is needed to finish this card."
+        : "Could not load the card preview.";
+    // The selection and theme grids already wrap their previews in an action.
+    if (stage === 1 || stage === 3) {
+      return <p role="status">{message} Select to continue.</p>;
+    }
+    return (
+      <div>
+        <p role="status">{message}</p>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {retry === "continue" ? "Continue generating" : "Retry preview"}
+        </button>
+      </div>
+    );
+  }
   if (forceLoading || !loaded) {
     if (compact) {
       return (

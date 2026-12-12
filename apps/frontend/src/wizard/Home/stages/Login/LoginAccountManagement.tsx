@@ -4,9 +4,9 @@ import { FaGithub as GithubIcon } from "react-icons/fa";
 import { useDispatch } from "react-redux";
 
 import {
-  CLIENT_ID,
+  GITHUB_APP_SETTINGS_URL,
   GITHUB_PRIVATE_AUTH_URL,
-  HOST,
+  WORKERS,
 } from "../../../../constants";
 import {
   usePrivateAccess,
@@ -14,7 +14,7 @@ import {
   useUserKey,
 } from "../../../../redux/selectors/userSelectors";
 import { logout } from "../../../../redux/slices/user";
-import { deleteAccount } from "../../../api/user";
+import { deleteAccount, downgrade } from "../../../api/user";
 import { Button } from "../../../components/Generic/Button";
 
 import { LoginAccountDeleteModal } from "./LoginAccountDeleteModal";
@@ -44,7 +44,7 @@ export function LoginAccountManagement(): JSX.Element {
     const success = await deleteAccount(userId as string, userKey as string);
     if (success) {
       handleLogout();
-      window.location.href = `https://github.com/settings/connections/applications/${CLIENT_ID}`;
+      window.location.href = GITHUB_APP_SETTINGS_URL;
     }
   };
 
@@ -54,7 +54,17 @@ export function LoginAccountManagement(): JSX.Element {
         {privateAccess ? (
           <div className="flex items-center gap-4">
             <a
-              href={`https://${HOST}/api/downgrade?user_key=${userKey as string}`}
+              href={
+                WORKERS
+                  ? "/api/downgrade"
+                  : `/api/downgrade?user_key=${encodeURIComponent(userKey ?? "")}`
+              }
+              onClick={(event) => {
+                if (WORKERS && userKey) {
+                  event.preventDefault();
+                  downgrade(userKey);
+                }
+              }}
             >
               <Button
                 variant="soft"

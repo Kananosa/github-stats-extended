@@ -84,7 +84,7 @@ function WizardApp(): JSX.Element {
 
   useEffect(() => {
     clearAxiosCache();
-  }, [userToken]);
+  }, [userToken, userKey]);
 
   /*
    * Advance to step 1 only when `isAuthenticated` transitions, so a logged-in user can still navigate back to step 0.
@@ -103,9 +103,13 @@ function WizardApp(): JSX.Element {
   }
 
   useEffect(() => {
+    let active = true;
     async function getPrivateAccess() {
       if (userKey && userKey.length > 0) {
         const userAccess = await getUserMetadata(userKey);
+        if (!active) {
+          return;
+        }
         if (userAccess === null) {
           dispatch(_logout({ userKey }));
         } else {
@@ -114,6 +118,9 @@ function WizardApp(): JSX.Element {
       }
     }
     void getPrivateAccess();
+    return () => {
+      active = false;
+    };
   }, [dispatch, userKey]);
 
   return (

@@ -7,6 +7,7 @@ import {
   DEMO_USER,
   DEMO_WAKATIME_USER,
   HOST,
+  ORIGIN,
 } from "./constants";
 import additionalUserStars from "./wizard/mockData/additional_user_stars.json" with { type: "json" };
 import commentedIssues from "./wizard/mockData/commented_issues.json" with { type: "json" };
@@ -157,7 +158,7 @@ axios.defaults.adapter = async (config) => {
       return createMockResponse(reviewedPrs, config);
     case `https://api.github.com/search/issues?per_page=1&q=commenter:${DEMO_USER}+-author:${DEMO_USER}+type:issue`:
       return createMockResponse(commentedIssues, config);
-    case `https://${HOST}/api/wakatime-proxy?username=${DEMO_WAKATIME_USER}`:
+    case `${ORIGIN}/api/wakatime-proxy?username=${DEMO_WAKATIME_USER}`:
       return createMockResponse(wakatimeProxy, config);
     default:
       return defaultAdapter(config);
