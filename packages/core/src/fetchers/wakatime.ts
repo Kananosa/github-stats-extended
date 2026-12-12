@@ -1,5 +1,6 @@
 import axios from "axios";
 
+import { getConfig } from "../common/config.js";
 import { CustomError, MissingParamError } from "../common/error.js";
 
 import type { WakaTimeData } from "./types.js";
@@ -24,7 +25,9 @@ const fetchWakatimeStats = async ({
   }
 
   try {
-    const { data } = await axios.get<{ data: WakaTimeData }>(
+    const { data } = await (getConfig().http ?? axios).get<{
+      data: WakaTimeData;
+    }>(
       `https://${
         api_domain ? api_domain.replace(/\/$/gi, "") : "wakatime.com"
       }/api/v1/users/${username}/stats?is_including_today=true`,

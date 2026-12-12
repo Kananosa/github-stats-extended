@@ -9,6 +9,7 @@ export { retryer } from "./common/retryer.js";
 
 export { renderError } from "./common/render.js";
 
+export { COLOR_PARAM_KEYS } from "./common/color.js";
 export { clampValue } from "./common/ops.js";
 export { dateDiff } from "./common/date.js";
 
@@ -23,7 +24,12 @@ export { default as pin } from "./api/pin.js";
 export { default as topLangs } from "./api/top-langs.js";
 export { default as wakatime } from "./api/wakatime.js";
 
-export { getConfig, loadConfigFromEnv } from "./common/config.js";
+export {
+  createConfig,
+  getConfig,
+  loadConfigFromEnv,
+  setConfigProvider,
+} from "./common/config.js";
 
 export { themes } from "./themes/index.js";
 export type { ThemeName } from "./themes/index.js";

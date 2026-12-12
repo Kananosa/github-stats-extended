@@ -89,10 +89,21 @@ const retryer = async <TData = unknown, TVariables = Record<string, unknown>>(
   if (!PATs.length) {
     throw new CustomError("No GitHub API tokens found", CustomError.NO_TOKENS);
   }
-  const startPAT = getRandomInt(PATs.length);
-  let temporaryFailures = 0;
+  const progress = getConfig().progress;
+  const saved = progress?.state.retry;
+  const startPAT = saved?.startPAT ?? getRandomInt(PATs.length);
+  let temporaryFailures = saved?.temporaryFailures ?? 0;
 
-  for (let attempt = 0; attempt - temporaryFailures < PATs.length; attempt++) {
+  for (
+    let attempt = saved?.attempt ?? 0;
+    attempt - temporaryFailures < PATs.length;
+    attempt++
+  ) {
+    if (progress) {
+      progress.state.retry = { startPAT, attempt, temporaryFailures };
+      progress.beforeAttempt();
+      delete progress.state.retry;
+    }
     const currentPAT =
       PATs[(startPAT + attempt - temporaryFailures) % PATs.length];
     if (!currentPAT) {

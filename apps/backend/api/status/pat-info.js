@@ -58,10 +58,18 @@ const getAllPATs = () => {
  */
 const getPATInfo = async (fetcher, variables) => {
   /** @type {Record<string, any>} */
-  const details = {};
+  const details = getConfig().progress?.state.patDetails ?? {};
+  const progress = getConfig().progress;
+  if (progress) {
+    progress.state.patDetails = details;
+  }
   const PATs = getAllPATs();
 
   for (const pat of PATs) {
+    if (Object.hasOwn(details, pat.name)) {
+      continue;
+    }
+    progress?.beforeAttempt();
     try {
       const response = await fetcher(variables, pat.value);
       const errors = response.data.errors;
@@ -153,7 +161,9 @@ export default async (_, res) => {
     }
     res.send(JSON.stringify(PATsInfo, null, 2));
   } catch (err) {
-    // Throw error if something went wrong.
+    if (err.name === "CardGenerationPending") {
+      throw err;
+    }
     logger.error(err);
     res.setHeader("Cache-Control", "no-store");
     res.send("Something went wrong: " + err.message);

@@ -3,6 +3,8 @@ import type { AxiosRequestConfig, AxiosResponse } from "axios";
 
 import type { GraphQLDocument } from "../graphql/graphqlDocument.js";
 
+import { getConfig } from "./config.js";
+
 const GITHUB_GRAPHQL_API = "https://api.github.com/graphql";
 
 /** Response of a GraphQL call: the envelope the GitHub API wraps results in. */
@@ -24,7 +26,7 @@ const createGraphQLFetcher = <TResult, TVariables>(
     variables: TVariables,
     token: string,
   ): Promise<GraphQLResponse<TResult>> => {
-    return axios({
+    return (getConfig().http ?? axios)({
       url: GITHUB_GRAPHQL_API,
       method: "post",
       headers: { Authorization: `${scheme} ${token}` },
@@ -59,7 +61,7 @@ const request = (
   data: GraphQLRequest,
   headers: NonNullable<AxiosRequestConfig["headers"]>,
 ): Promise<AxiosResponse> => {
-  return axios({
+  return (getConfig().http ?? axios)({
     url: GITHUB_GRAPHQL_API,
     method: "post",
     headers,

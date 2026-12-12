@@ -19,7 +19,7 @@ const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN ?? "http://localhost:9000";
  * wizard is a page of the same site at `/frontend`.
  */
 export default defineConfig({
-  site: "https://github-stats-extended.vercel.app",
+  site: process.env.SITE_ORIGIN ?? "https://github-stats-extended.vercel.app",
   base,
   outDir: "./build",
   // One screenshot; not worth a native image dependency.

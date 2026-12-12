@@ -1,3 +1,4 @@
+import { getConfig } from "../common/config.js";
 import { MissingParamError } from "../common/error.js";
 import { createGraphQLFetcher } from "../common/http.js";
 import { retryer } from "../common/retryer.js";
@@ -56,59 +57,46 @@ const fetchRepo = async (
     throw new MissingParamError(["repo"], urlExample);
   }
 
-  const res = await retryer(fetcher, { login: owner, repo: reponame }, pat);
-
-  const data = res.data.data;
-
-  if (!data.user && !data.organization) {
-    throw new Error("Not found");
-  }
-
-  if (data.organization === null && data.user) {
-    const repository = data.user.repository;
-    if (!repository || repository.isPrivate) {
-      throw new Error("User Repository Not found");
+  const progress = getConfig().progress;
+  let repository = progress?.state.pinRepository;
+  if (!repository) {
+    const res = await retryer(fetcher, { login: owner, repo: reponame }, pat);
+    const data = res.data.data;
+    if (!data.user && !data.organization) {
+      throw new Error("Not found");
     }
-    const repoUserStats = await fetchRepoUserStats(
-      username,
-      [owner + "/" + reponame],
-      [],
-      include_prs_authored,
-      include_prs_commented,
-      include_prs_reviewed,
-      include_issues_authored,
-      include_issues_commented,
-      pat,
-    );
-    return {
-      ...repoUserStats,
-      ...repository,
-    };
-  }
-
-  if (data.user === null && data.organization) {
-    const repository = data.organization.repository;
-    if (!repository || repository.isPrivate) {
-      throw new Error("Organization Repository Not found");
+    if (data.organization === null && data.user) {
+      if (!data.user.repository || data.user.repository.isPrivate) {
+        throw new Error("User Repository Not found");
+      }
+      repository = data.user.repository;
+    } else if (data.user === null && data.organization) {
+      if (
+        !data.organization.repository ||
+        data.organization.repository.isPrivate
+      ) {
+        throw new Error("Organization Repository Not found");
+      }
+      repository = data.organization.repository;
+    } else {
+      throw new Error("Unexpected behavior");
     }
-    const repoUserStats = await fetchRepoUserStats(
-      username,
-      [owner + "/" + reponame],
-      [],
-      include_prs_authored,
-      include_prs_commented,
-      include_prs_reviewed,
-      include_issues_authored,
-      include_issues_commented,
-      pat,
-    );
-    return {
-      ...repoUserStats,
-      ...repository,
-    };
+    if (progress) {
+      progress.state.pinRepository = repository;
+    }
   }
-
-  throw new Error("Unexpected behavior");
+  const repoUserStats = await fetchRepoUserStats(
+    username,
+    [owner + "/" + reponame],
+    [],
+    include_prs_authored,
+    include_prs_commented,
+    include_prs_reviewed,
+    include_issues_authored,
+    include_issues_commented,
+    pat,
+  );
+  return { ...repoUserStats, ...repository };
 };
 
 export { fetchRepo };

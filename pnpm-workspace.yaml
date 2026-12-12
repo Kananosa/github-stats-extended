@@ -29,4 +29,8 @@ trustPolicy: no-downgrade
 strictPeerDependencies: true
 engineStrict: true
 allowBuilds:
+  # Workers tools use the binaries from their platform-specific optional dependencies.
+  esbuild: false
+  workerd: false
+  sharp: false
   unrs-resolver: true

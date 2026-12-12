@@ -1,3 +1,7 @@
+import type { AxiosInstance } from "axios";
+
+import type { RequestProgress } from "./progress.js";
+
 type Env = Record<string, string | undefined>;
 
 interface PersonalAccessToken {
@@ -6,6 +10,9 @@ interface PersonalAccessToken {
 }
 
 interface Config {
+  http?: AxiosInstance;
+  progress?: RequestProgress;
+  server?: boolean;
   whitelist: Array<string> | undefined;
   gistWhitelist: Array<string> | undefined;
   excludeRepositories: Array<string>;
@@ -59,18 +66,25 @@ let currentConfig: Config;
 /**
  * @param env Environment variables used to build the runtime config.
  */
+export const createConfig = (env: Env): Config => ({
+  whitelist: parseCsv(env["WHITELIST"]),
+  gistWhitelist: parseCsv(env["GIST_WHITELIST"]),
+  excludeRepositories: parseCsv(env["EXCLUDE_REPO"]) ?? [],
+  fetchMultiPageStars: parseFetchMultiPageStars(env["FETCH_MULTI_PAGE_STARS"]),
+  pats: parsePATsFromEnv(env),
+});
+
 export const loadConfigFromEnv = (env: Env = getDefaultEnv()): void => {
-  currentConfig = {
-    whitelist: parseCsv(env["WHITELIST"]),
-    gistWhitelist: parseCsv(env["GIST_WHITELIST"]),
-    excludeRepositories: parseCsv(env["EXCLUDE_REPO"]) ?? [],
-    fetchMultiPageStars: parseFetchMultiPageStars(
-      env["FETCH_MULTI_PAGE_STARS"],
-    ),
-    pats: parsePATsFromEnv(env),
-  };
+  currentConfig = createConfig(env);
 };
 
 loadConfigFromEnv();
 
-export const getConfig = (): Config => currentConfig;
+let requestConfig: (() => Config | undefined) | undefined;
+
+/** Set a request-local provider when embedding core in a concurrent server. */
+export const setConfigProvider = (provider: () => Config | undefined): void => {
+  requestConfig = provider;
+};
+
+export const getConfig = (): Config => requestConfig?.() ?? currentConfig;

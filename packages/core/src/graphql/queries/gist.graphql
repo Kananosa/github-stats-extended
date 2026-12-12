@@ -9,6 +9,7 @@ fragment GistFileInfo on GistFile {
 query gistInfo($gistName: String!) {
   viewer {
     gist(name: $gistName) {
+      isPublic
       description
       owner {
         login

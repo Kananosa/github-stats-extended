@@ -18,7 +18,7 @@ import {
   UserReposDocument,
 } from "../graphql/generated/stats.js";
 import type {
-  RepoNodeFragment,
+  RepoStarsFragment,
   UserInfoQuery,
   UserInfoQueryVariables,
 } from "../graphql/generated/stats.js";
@@ -52,8 +52,9 @@ const reposFetcher = createGraphQLFetcher(UserReposDocument, "bearer");
  * @param variables.startTime Time to start the count of total commits.
  * @param variables.ownerAffiliations The owner affiliations to filter by. Default: OWNER.
  * @param variables.includeUserRepositories Whether to include the user's own repositories in the repos contributed to.
+ * @param variables.exclude Names omitted from star counts.
  * @param variables.pat PAT override or null.
- * @returns The stats response, with every fetched page's repos merged in.
+ * @returns The first stats response and the star total across eligible pages.
  *
  * @description Supports multi-page fetching when the `FETCH_MULTI_PAGE_STARS`
  * env variable is `true` or a fetch limit.
@@ -66,6 +67,7 @@ const statsFetcher = async ({
   startTime,
   ownerAffiliations,
   includeUserRepositories,
+  exclude,
   pat,
 }: {
   username: string;
@@ -75,73 +77,84 @@ const statsFetcher = async ({
   startTime: string | undefined;
   ownerAffiliations: UserInfoQueryVariables["ownerAffiliations"];
   includeUserRepositories: boolean;
+  exclude: Set<string>;
   pat: string | null;
-}): Promise<StatsFetcherResponse> => {
-  // only the first request carries the stats themselves
-  let stats: StatsFetcherResponse = await retryer(
-    fetcher,
-    {
-      login: username,
-      after: null,
-      includeMergedPullRequests,
-      includeDiscussions,
-      includeDiscussionsAnswers,
-      startTime,
-      ownerAffiliations,
-      includeUserRepositories,
-    },
-    pat,
-  );
-  if (stats.data.errors) {
-    return stats;
-  }
-
-  const pageLimit = getConfig().fetchMultiPageStars;
-
-  const extraRepoNodes: Array<RepoNodeFragment | null> = [];
-  let pageRepositories = stats.data.data.user?.repositories;
-  let previousCursor: string | null = null;
-  let fetchedPages = 1;
-  while (
-    fetchedPages < pageLimit &&
-    // an unstarred repo on the page means the starred ones are exhausted
-    !pageRepositories?.nodes?.some((node) => node?.stargazerCount === 0) &&
-    pageRepositories?.pageInfo.hasNextPage
-  ) {
-    const after = pageRepositories.pageInfo.endCursor;
-    // a null or non-advancing cursor would refetch the same page forever
-    if (after === null || after === previousCursor) {
-      break;
+}): Promise<{ response: StatsFetcherResponse; totalStars: number }> => {
+  const config = getConfig();
+  const progress = config.progress;
+  let stars = progress?.state.stars;
+  const consume = (
+    page: RepoStarsFragment["repositories"] | undefined,
+    previous: string | null,
+  ) => {
+    const nodes = page?.nodes ?? [];
+    const next = page?.pageInfo.endCursor ?? null;
+    return {
+      total: nodes.reduce(
+        (sum, node) =>
+          sum + (node && !exclude.has(node.name) ? node.stargazerCount : 0),
+        0,
+      ),
+      next:
+        page?.pageInfo.hasNextPage &&
+        next !== previous &&
+        !nodes.some((node) => node?.stargazerCount === 0)
+          ? next
+          : null,
+    };
+  };
+  if (!stars) {
+    const response = await retryer(
+      fetcher,
+      {
+        login: username,
+        after: null,
+        includeMergedPullRequests,
+        includeDiscussions,
+        includeDiscussionsAnswers,
+        startTime,
+        ownerAffiliations,
+        includeUserRepositories,
+      },
+      pat,
+    );
+    if (response.data.errors || !response.data.data.user) {
+      return { response, totalStars: 0 };
     }
-    previousCursor = after;
-
+    const user = response.data.data.user;
+    stars = {
+      user: { ...user, repositories: { ...user.repositories, nodes: null } },
+      pages: 1,
+      ...consume(user.repositories, null),
+    };
+    if (progress) {
+      progress.state.stars = stars;
+    }
+  }
+  while (stars.pages < config.fetchMultiPageStars && stars.next) {
     const page = await retryer(
       reposFetcher,
-      { login: username, after, ownerAffiliations },
+      { login: username, after: stars.next, ownerAffiliations },
       pat,
     );
     if (page.data.errors) {
       return {
-        data: { ...stats.data, errors: page.data.errors },
-        statusText: page.statusText,
+        response: {
+          data: { data: { user: stars.user }, errors: page.data.errors },
+          statusText: page.statusText,
+        },
+        totalStars: 0,
       };
     }
-
-    pageRepositories = page.data.data.user?.repositories;
-    extraRepoNodes.push(...(pageRepositories?.nodes ?? []));
-    fetchedPages++;
+    const result = consume(page.data.data.user?.repositories, stars.next);
+    stars.total += result.total;
+    stars.next = result.next;
+    stars.pages++;
   }
-
-  if (extraRepoNodes.length > 0) {
-    // deep copy to avoid mutating the response cached by the frontend
-    stats = structuredClone({
-      data: stats.data,
-      statusText: stats.statusText,
-    });
-    stats.data.data.user?.repositories.nodes?.push(...extraRepoNodes);
-  }
-
-  return stats;
+  return {
+    response: { data: { data: { user: stars.user } }, statusText: "OK" },
+    totalStars: stars.total,
+  };
 };
 
 /**
@@ -161,7 +174,7 @@ const fetchTotalItems = (
   const filter = String(variables["filter"]);
   const repo = variables["repo"] as Array<string> | string;
   const owner = variables["owner"] as Array<string> | string;
-  return axios({
+  return (getConfig().http ?? axios)({
     method: "get",
     url:
       `https://api.github.com/search/${type}?per_page=1&q=` +
@@ -198,6 +211,12 @@ const totalItemsFetcher = async (
     throw new Error("Invalid username provided.");
   }
 
+  const progress = getConfig().progress;
+  const key = `${type}:${filter}`;
+  const saved = progress?.state.searches?.[key];
+  if (saved !== undefined) {
+    return saved;
+  }
   let res: AxiosResponse<{ total_count?: number }>;
   try {
     res = await retryer<{ total_count?: number }>(
@@ -217,6 +236,9 @@ const totalItemsFetcher = async (
       "Could not fetch data from GitHub REST API.",
       CustomError.GITHUB_REST_API_ERROR,
     );
+  }
+  if (progress) {
+    (progress.state.searches ??= {})[key] = totalCount;
   }
   return totalCount;
 };
@@ -413,16 +435,32 @@ const fetchAllTimeReposContributedTo = async (
   pat: string | null,
 ): Promise<number> => {
   const repos = new Set<string>();
-  const pending = years.map(getGitHubYearRange);
-  // halved when GitHub rejects a request for exceeding its resource limits, increases on success
-  let rangesPerRequest = MAX_RANGES_PER_REQUEST;
-  let emptyResponseRetries = 0;
+  const progress = getConfig().progress;
+  // On Workers one upstream call can yield hundreds of repository names per
+  // range. Read a bounded chunk before testing the invocation's budget again.
+  const maxRanges = progress ? 2 : MAX_RANGES_PER_REQUEST;
+  const saved = progress?.state.ranges;
+  const pending = saved
+    ? saved.pending.map(([from, to]) => ({
+        from: new Date(from),
+        to: new Date(to),
+      }))
+    : years.map(getGitHubYearRange);
+  let rangesPerRequest = saved?.size ?? maxRanges;
+  let emptyResponseRetries = saved?.retries ?? 0;
   const MAX_EMPTY_RESPONSE_RETRIES = 3;
   // in browsers, GitHub's timeout responses lack CORS headers,
   // so they surface as network errors without a response
-  const splitOnNetworkError = isBrowser();
+  const splitOnNetworkError = !getConfig().server && isBrowser();
 
   while (pending.length > 0) {
+    if (progress) {
+      progress.state.ranges = {
+        pending: pending.map(({ from, to }) => [from.getTime(), to.getTime()]),
+        size: rangesPerRequest,
+        retries: emptyResponseRetries,
+      };
+    }
     const chunk = pending.slice(0, rangesPerRequest);
     const fetcher = createGraphQLFetcher(
       buildReposContributedToDocument(chunk, includeOwnRepos),
@@ -503,10 +541,7 @@ const fetchAllTimeReposContributedTo = async (
     }
 
     pending.splice(0, chunk.length);
-    rangesPerRequest = Math.min(
-      MAX_RANGES_PER_REQUEST,
-      Math.ceil(rangesPerRequest * 1.25),
-    );
+    rangesPerRequest = Math.min(maxRanges, Math.ceil(rangesPerRequest * 1.25));
 
     for (const [index, range] of chunk.entries()) {
       const rangeResponse = user[`range_${index}`];
@@ -541,10 +576,16 @@ const fetchAllTimeReposContributedTo = async (
         );
         // GitHub only reads the date portion,
         // so the first half ends 1 second before `mid` to keep the halves from sharing a day
-        pending.push(
+        const halves = [
           { from: range.from, to: new Date(mid.getTime() - 1000) },
           { from: mid, to: range.to },
-        );
+        ];
+        // Depth-first traversal bounds the saved queue by years plus split depth.
+        if (progress) {
+          pending.unshift(...halves);
+        } else {
+          pending.push(...halves);
+        }
         continue;
       }
       if (isSaturated) {
@@ -556,13 +597,17 @@ const fetchAllTimeReposContributedTo = async (
       for (const { repository } of lists.flat()) {
         const name = repository.nameWithOwner;
         if (includeOwnRepos || !name.startsWith(`${canonicalUsername}/`)) {
-          repos.add(name);
+          if (progress) {
+            progress.addRepo(name);
+          } else {
+            repos.add(name);
+          }
         }
       }
     }
   }
 
-  return repos.size;
+  return progress ? progress.repoCount() : repos.size;
 };
 
 /**
@@ -637,7 +682,8 @@ const fetchStats = async (
   };
   const affiliations = parseOwnerAffiliations(ownerAffiliations);
 
-  const res = await statsFetcher({
+  const { response: res, totalStars } = await statsFetcher({
+    exclude: new Set([...exclude_repo, ...getConfig().excludeRepositories]),
     username,
     includeMergedPullRequests: include_merged_pull_requests,
     includeDiscussions: include_discussions,
@@ -725,11 +771,17 @@ const fetchStats = async (
   stats.contributedTo = user.repositoriesContributedTo.totalCount;
 
   if (include_contributions) {
-    stats.totalContributions = await fetchTotalContributions(
-      username,
-      user.contributionsCollection.contributionYears,
-      pat,
-    );
+    const progress = getConfig().progress;
+    stats.totalContributions =
+      progress?.state.contributions ??
+      (await fetchTotalContributions(
+        username,
+        user.contributionsCollection.contributionYears,
+        pat,
+      ));
+    if (progress) {
+      progress.state.contributions = stats.totalContributions;
+    }
   }
 
   if (include_all_time_contribs) {
@@ -741,16 +793,7 @@ const fetchStats = async (
     );
   }
 
-  // Retrieve stars while filtering out repositories to be hidden.
-  const allExcludedRepos = [
-    ...exclude_repo,
-    ...getConfig().excludeRepositories,
-  ];
-  const repoToHide = new Set(allExcludedRepos);
-
-  stats.totalStars = (user.repositories.nodes ?? [])
-    .filter((data) => !!data && !repoToHide.has(data.name))
-    .reduce((prev, curr) => prev + (curr?.stargazerCount ?? 0), 0);
+  stats.totalStars = totalStars;
 
   stats.rank = calculateRank({
     all_commits: include_all_commits,

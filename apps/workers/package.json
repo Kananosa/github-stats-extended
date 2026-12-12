@@ -3,7 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:d1": "node --test tests/database.test.js"
+    "build": "pnpm --filter @stats-organization/github-readme-stats-core build && pnpm run build:assets",
+    "build:assets": "PUBLIC_WORKERS=true pnpm --filter @stats-organization/github-readme-stats-frontend exec astro build --outDir ../workers/build/assets/frontend",
+    "dev": "wrangler dev --local",
+    "dry-run": "wrangler deploy --dry-run --outdir build/worker",
+    "rotate-tokens": "node scripts/rotate-tokens.js",
+    "test:d1": "node --test tests/database.test.js",
+    "test:workers": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@stats-organization/github-readme-stats-core": "workspace:^",
+    "axios": "catalog:default"
   },
   "devDependencies": {
     "esbuild": "0.27.0",

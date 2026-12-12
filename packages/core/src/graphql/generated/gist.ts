@@ -16,6 +16,7 @@ export type GistInfoQueryVariables = Exact<{
 export type GistInfoQuery = {
   viewer: {
     gist: {
+      isPublic: boolean;
       description: string | null;
       stargazerCount: number;
       owner: { login: string } | { login: string } | null;
@@ -36,6 +37,7 @@ export const GistInfoDocument = graphqlDocument<
 query gistInfo($gistName: String!) {
   viewer {
     gist(name: $gistName) {
+      isPublic
       description
       owner {
         login

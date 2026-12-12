@@ -5,3 +5,6 @@
 **/.turbo
 
 **/.env
+**/.env.*
+**/.dev.vars*
+**/.wrangler
