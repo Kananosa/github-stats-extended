@@ -32,6 +32,15 @@ runs:
         package-manager-cache: false
         registry-url: "https://registry.npmjs.org"
 
+    # pnpm/action-setup's Windows pnpm.cmd shim points at an extensionless
+    # binary, so nested `pnpm` calls inside package scripts (run via cmd)
+    # fail with "is not recognized as an internal or external command".
+    # Run scripts through Git Bash instead, which resolves the unix shim.
+    - name: Use bash for pnpm scripts on Windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: echo 'script-shell=C:/Program Files/Git/bin/bash.exe' >> .npmrc
+
     - name: Install Dependencies
       shell: bash
       run: pnpm install --frozen-lockfile
